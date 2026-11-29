@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-<title>Goods Outflow — Load-Out Control (3.94.0b)</title>
+<title>Goods Outflow — Load-Out Control (3.97.0b)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -521,7 +521,7 @@
     <span class="tagline">Smart Load-Out. Simplified.</span>
   </div>
   <div style="display:flex; align-items:center; gap:12px;">
-    <span class="version-tag" id="versionTagRight">3.94.0b</span>
+    <span class="version-tag" id="versionTagRight">3.97.0b</span>
     <div style="display:flex; align-items:center; gap:9px;">
       <span class="store-label" id="storeLabel"></span>
       <span class="today mono" id="todayLabel"></span>
@@ -906,8 +906,8 @@
           </div>
           <div id="repUfStep2" style="display:none; margin-top:12px;">
             <div class="subtext" id="repUfOrderInfo" style="margin-bottom:8px;"></div>
-            <span class="lbl">Case no.</span>
-            <input type="text" id="repUfCaseNo" placeholder="Case No." autocomplete="off" style="width:100%; margin-bottom:10px;"/>
+            <span class="lbl">Case no. <span style="font-weight:400; opacity:.7;">(optional)</span></span>
+            <input type="text" id="repUfCaseNo" placeholder="Case No. (if you have one)" autocomplete="off" style="width:100%; margin-bottom:10px;"/>
             <span class="lbl">Reason (tick all that apply)</span>
             <details class="reasons-dd" id="repReasonsDd">
               <summary id="repReasonsSummary">Select reasons…</summary>
@@ -2869,15 +2869,41 @@ function nextScanBreakdownHtml(records){
 function activityCredits(r){
   if(r.status!=='delivered' || !r.completedBy) return [];
   const t = deliveredTrolleys(r);
+  const n = t.store + t.empu;
   const at = r.deliveredAt || null;
-  if(N_CODES.includes(r.completedBy) || !isEmpuRecord(r)){
-    return [{ user:r.completedBy, n:t.store+t.empu, at }];
+  // Each delivered (second) scan is one trolley and belongs to whoever made that scan — so an order where a Store
+  // user delivered one trolley and an N user the next gives one to each, matching the Store / EMPU split in the statistics.
+  const evs = (Array.isArray(r.scanLog) && r.scanLog.length) ? scanEventsOf(r).filter(e=>e.k==='delivered' && e.by) : []; // real scan log only — not the one reconstructed for old records
+  if(evs.length){
+    const by = {}, order = [];
+    evs.forEach(e=>{
+      if(!by[e.by]){ by[e.by] = { n:0, at:e.at }; order.push(e.by); }
+      by[e.by].n++; if(String(e.at) > String(by[e.by].at)) by[e.by].at = e.at;
+    });
+    // Keep the total equal to the statistics' trolley count for the order.
+    let diff = n - evs.length;
+    if(diff > 0){
+      if(!by[r.completedBy]){ by[r.completedBy] = { n:0, at }; order.push(r.completedBy); }
+      by[r.completedBy].n += diff;
+    }else if(diff < 0){
+      for(let i=order.length-1; i>=0 && diff<0; i--){
+        const u = by[order[i]], take = Math.min(u.n, -diff);
+        u.n -= take; diff += take;
+      }
+    }
+    return order.filter(u=>by[u].n > 0).map(u=>{
+      const c = { user:u, n:by[u].n, at:by[u].at };
+      if(N_CODES.includes(u) && !N_CODES.includes(r.completedBy)) c.note = 're-scanned by '+r.completedBy;
+      return c;
+    });
   }
-  const ev = scanEventsOf(r).find(e=>e.k==='delivered' && N_CODES.includes(e.by));
-  const nUser = ev ? ev.by : (N_CODES.includes(r.scannedBy) ? r.scannedBy : null);
-  if(!nUser) return [{ user:r.completedBy, n:t.store+t.empu, at }];
-  const out = [{ user:nUser, n:Math.max(t.empu,1), at: ev ? ev.at : at, note:'re-scanned by '+r.completedBy }];
-  if(t.store>0) out.push({ user:r.completedBy, n:t.store, at });
+  // Older records without a scan log: best guess from who started / finished the order.
+  if(!isEmpuRecord(r)) return [{ user:r.completedBy, n, at }];
+  const nUser = N_CODES.includes(r.completedBy) ? r.completedBy : (N_CODES.includes(r.scannedBy) ? r.scannedBy : null);
+  if(!nUser) return [{ user:r.completedBy, n, at }];
+  const storeUser = !N_CODES.includes(r.completedBy) ? r.completedBy : (r.scannedBy && !N_CODES.includes(r.scannedBy) ? r.scannedBy : null);
+  const out = [{ user:nUser, n:Math.max(t.empu,1) + (storeUser ? 0 : t.store), at, note: nUser!==r.completedBy ? 're-scanned by '+r.completedBy : '' }];
+  if(t.store>0 && storeUser) out.push({ user:storeUser, n:t.store, at });
   return out;
 }
 async function renderActivityLog(){
@@ -7101,10 +7127,10 @@ async function liveOrderLookup(){
     const rdSet = new Set(reportDates);
     (archiveEntry.a||[]).filter(x=>!rdSet.has(x.reportDate)).forEach(x=>afHits.push(Object.assign({}, x)));
   }
-  const afItems = afHits.map(h=>({ date:h.reportDate, rank:2, html:
+  const afItems = afHits.map(h=>({ date:h.reportDate, rank:2, ts:(h.at ? Date.parse(h.at) : NaN), html:
     '<div style="margin-top:14px; border:1.5px solid var(--warning); background:var(--warning-soft); border-radius:8px; padding:14px 16px;">'
     + '<div style="color:var(--warning); font-weight:700; margin-bottom:6px;">Order <span class="mono">'+escapeHtml(h.orderNo)+'</span> <span class="badge" style="background:var(--warning); color:#fff; margin-left:6px;">Not fulfilled</span></div>'
-    + '<div style="color:var(--warning); font-size:14px;">Reported <b>'+escapeHtml(formatDDMMYYYY(h.reportDate))+'</b></div>'
+    + '<div style="color:var(--warning); font-size:14px;">Reported <b>'+escapeHtml(formatDDMMYYYY(h.reportDate))+'</b>'+(h.at ? ' at <b class="mono">'+escapeHtml(new Date(h.at).toLocaleTimeString())+'</b>' : '')+'</div>'
     + ((h.driverNo || h.zone || h.suburb) ? '<div style="color:var(--warning); font-size:14px; margin-top:4px;">'
         + (h.driverNo ? 'Driver <b class="mono">'+escapeHtml(h.driverNo)+'</b>' : '')
         + (h.zone ? ' \u00b7 Zone <b class="mono">'+escapeHtml(h.zone)+'</b>' : '')
@@ -7112,10 +7138,11 @@ async function liveOrderLookup(){
     + '<div style="color:var(--warning); font-size:14px; margin-top:6px;">Reason: <b>'+escapeHtml(afReasonsLabel(h.reasons, h.other))+'</b></div>'
     + '</div>' }));
   // Oldest failure is #1, the next is #2, and so on — each card shows which failure it is, not the total.
-  const failedItems = failedHits.slice().sort((a,b)=>(a.returnedOn||'').localeCompare(b.returnedOn||'')).map((h,idx)=>({ date:h.returnedOn, rank:1, html:
+  const failedItems = failedHits.slice().sort((a,b)=>(a.returnedOn||'').localeCompare(b.returnedOn||'')).map((h,idx)=>({ date:h.returnedOn, rank:1, ts:(h.at ? Date.parse(h.at) : NaN), html:
     '<div style="margin-top:14px; border:1.5px solid var(--danger); background:var(--danger-soft); border-radius:8px; padding:14px 16px; display:flex; align-items:center; justify-content:space-between; gap:12px; color:var(--danger);">'
     + '<div style="min-width:0;"><div style="color:var(--danger); font-weight:700; margin-bottom:6px;">Order <span class="mono">'+escapeHtml(h.orderNo)+'</span> <span class="badge" style="background:var(--danger); color:#fff; margin-left:6px;">Failed order</span></div>'
     + '<div style="color:var(--danger); font-size:14px;">Brought back <b>'+escapeHtml(formatDDMMYYYY(h.returnedOn))+'</b>'
+      + (h.at ? ' at <b class="mono">'+escapeHtml(new Date(h.at).toLocaleTimeString())+'</b>' : '')
       + (h.wentOut ? ' \u00b7 went out <b>'+escapeHtml(formatDDMM(h.wentOut))+'</b>' : '') + '</div>'
     + ((h.driverNo || h.zone || h.suburb) ? '<div style="color:var(--danger); font-size:14px; margin-top:4px;">'
         + (h.driverNo ? 'Driver <b class="mono">'+escapeHtml(h.driverNo)+'</b>' : '')
@@ -7168,15 +7195,24 @@ async function liveOrderLookup(){
                   return (gap!==null && gap < WRONG_RESCAN_MS) ? ' <i>(corrected in '+Math.round(gap/1000)+'s \u2014 not counted)</i>' : '';
                 })()).join(' \u00b7 ')+'</div>' : ''; })()
       + '</div>';
-    return { date: found.date, rank:0, html: html };
+    // the time it was delivered (its latest scan) — compared with the time a failed / not-fulfilled report was entered
+    const evTimes = scanEventsOf(found).map(e=>Date.parse(e.at)).filter(t=>!isNaN(t));
+    return { date: found.date, rank:0, ts:(evTimes.length ? Math.max(...evTimes) : NaN), html: html };
   });
   // One timeline: manifest cards, failed-order cards and not-fulfilled cards together,
   // most recent at the top and the first transaction at the bottom.
   resultEl.innerHTML = matchItems.concat(failedItems, afItems)
-    .sort((a,b)=> b.date.localeCompare(a.date) || a.rank - b.rank)
+    .sort((a,b)=> b.date.localeCompare(a.date) || timelineKey(b) - timelineKey(a))
     .map(x=>x.html).join('');
 }
 
+// Order-lookup timeline: newest at the top. Within one date, cards are ordered by the actual time — when it was delivered
+// (latest scan) vs when the failed / not-fulfilled report was entered. Older entries saved before times were recorded have
+// no time: they are assumed to have come after the delivery (it is brought back after it goes out).
+function timelineKey(x){
+  if(!isNaN(x.ts)) return x.ts;
+  return x.rank===1 ? 9e15 : x.rank===2 ? 8e15 : -1;
+}
 let statusFilter = '';
 function applyStatusFilterUI(status){
   statusFilter = status;
@@ -7484,7 +7520,7 @@ function parseUnfulfilled(v){
     const l = JSON.parse(v||'[]');
     return Array.isArray(l) ? l.filter(x=>x && x.orderNo).map(x=>({ orderNo:String(x.orderNo), reasons:(x.reasons||[]).filter(r=>FULFIL_REASONS.includes(r)),
       wentOut:x.wentOut||'', driverNo:x.driverNo||'', zone:x.zone||'', suburb:x.suburb||'',
-      caseNo:String(x.caseNo||''), notifiedCR:(x.notifiedCR==='yes'||x.notifiedCR==='no') ? x.notifiedCR : '' })) : [];
+      caseNo:String(x.caseNo||''), notifiedCR:(x.notifiedCR==='yes'||x.notifiedCR==='no') ? x.notifiedCR : '', at:x.at||'' })) : [];
   }catch(e){ return []; }
 }
 function notifiedCRLabel(v){ return v==='yes' ? 'Yes' : v==='no' ? 'No' : '\u2014'; }
@@ -7533,7 +7569,7 @@ function parseAfOrders(v){
   try{
     const l = JSON.parse(v||'[]');
     return Array.isArray(l) ? l.filter(x=>x && x.orderNo).map(x=>({ orderNo:String(x.orderNo), reasons:(x.reasons||[]).filter(r=>AF_REASONS.includes(r)),
-      other:x.other||'', driverNo:x.driverNo||'', zone:x.zone||'', suburb:x.suburb||'' })) : [];
+      other:x.other||'', driverNo:x.driverNo||'', zone:x.zone||'', suburb:x.suburb||'', at:x.at||'' })) : [];
   }catch(e){ return []; }
 }
 function afReasonsLabel(reasons, other){
@@ -7617,6 +7653,7 @@ function afAdd(){
   if(reasons.includes('Other') && !other){ msg.style.color = 'var(--danger)'; msg.textContent = 'Please specify the "Other" reason.'; return false; }
   const list = parseAfOrders(document.getElementById('repAfOrders').value);
   const entry = Object.assign({ orderNo: afPendingOrder, reasons, other: reasons.includes('Other') ? other : '' }, afPendingInfo || {});
+  if(!entry.at) entry.at = new Date().toISOString();
   if(afEditIdx >= 0 && afEditIdx < list.length) list[afEditIdx] = entry; else list.push(entry);
   document.getElementById('repAfOrders').value = JSON.stringify(list);
   document.getElementById('repAfOrderNo').value = '';
@@ -7645,7 +7682,7 @@ function afStartEdit(i){
   if(!u) return;
   afResetStep();
   afEditIdx = i; afPendingOrder = u.orderNo;
-  afPendingInfo = { driverNo:u.driverNo, zone:u.zone, suburb:u.suburb };
+  afPendingInfo = { driverNo:u.driverNo, zone:u.zone, suburb:u.suburb, at:u.at };
   document.getElementById('repAfOrderNo').value = u.orderNo;
   document.getElementById('repAfMsg').textContent = '';
   document.getElementById('repAfOrderInfo').innerHTML = 'Editing order <b class="mono">'+escapeHtml(u.orderNo)+'</b>'
@@ -7720,11 +7757,11 @@ function ufAdd(){
   if(!ufPendingOrder){ msg.textContent = 'Enter the order no. and press Next first.'; return false; }
   const caseNo = document.getElementById('repUfCaseNo').value.trim();
   const notifiedCR = document.getElementById('repUfNotified').value;
-  if(!caseNo){ msg.style.color = 'var(--danger)'; msg.textContent = 'Enter the case no.'; document.getElementById('repUfCaseNo').focus(); return false; }
   if(!reasons.length){ msg.style.color = 'var(--danger)'; msg.textContent = 'Tick at least one reason.'; return false; }
   if(!notifiedCR){ msg.style.color = 'var(--danger)'; msg.textContent = 'Answer \u201cNotified CR?\u201d \u2014 Yes or No.'; return false; }
   const list = parseUnfulfilled(document.getElementById('repUnfulfilled').value);
   const entry = Object.assign({ orderNo: ufPendingOrder, reasons, caseNo, notifiedCR }, ufPendingInfo || {});
+  if(!entry.at) entry.at = new Date().toISOString(); // when it was reported — used to order the order-lookup timeline
   if(ufEditIdx >= 0 && ufEditIdx < list.length) list[ufEditIdx] = entry; else list.push(entry);
   document.getElementById('repUnfulfilled').value = JSON.stringify(list);
   document.getElementById('repUfOrderNo').value = '';
@@ -7755,7 +7792,7 @@ function ufStartEdit(i){
   if(!u) return;
   ufResetStep();
   ufEditIdx = i; ufPendingOrder = u.orderNo;
-  ufPendingInfo = { wentOut:u.wentOut, driverNo:u.driverNo, zone:u.zone, suburb:u.suburb };
+  ufPendingInfo = { wentOut:u.wentOut, driverNo:u.driverNo, zone:u.zone, suburb:u.suburb, at:u.at };
   document.getElementById('repUfOrderNo').value = u.orderNo;
   document.getElementById('repUfMsg').textContent = '';
   document.getElementById('repUfOrderInfo').innerHTML = 'Editing order <b class="mono">'+escapeHtml(u.orderNo)+'</b>'
@@ -7951,7 +7988,7 @@ async function computeReportData(date){
     failedRecords: records.filter(r=>isReportFailed(r, date)),
     externalReturns,
     unfulfilled: manual.repFailed==='yes'
-      ? parseUnfulfilled(manual.repUnfulfilled).map(u=>({ orderNo:u.orderNo, wentOut:u.wentOut, driverNo:u.driverNo, zone:u.zone, suburb:u.suburb, reasons:u.reasons, caseNo:u.caseNo, notifiedCR:u.notifiedCR }))
+      ? parseUnfulfilled(manual.repUnfulfilled).map(u=>({ orderNo:u.orderNo, wentOut:u.wentOut, driverNo:u.driverNo, zone:u.zone, suburb:u.suburb, reasons:u.reasons, caseNo:u.caseNo, notifiedCR:u.notifiedCR, at:u.at }))
       : []
   };
 }
