@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-<title>Goods Outflow — Load-Out Control (3.97.0b)</title>
+<title>Goods Outflow — Load-Out Control (3.80.0b)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -123,9 +123,6 @@
   }
   header.appbar .today{font-family:'IBM Plex Mono',monospace; font-size:10px; color:#C9D4DC;}
   header.appbar .weather{font-family:'IBM Plex Mono',monospace; font-size:11px; color:#9FB0BF;}
-  /* sits in the empty strip under the date / weather / user badge, bottom-right — absolutely positioned so it never changes the header's height */
-  header.appbar .store-label{position:absolute; right:18px; bottom:6px; font-family:'IBM Plex Mono',monospace; font-size:10px; color:#C9D4DC; white-space:nowrap; text-align:right; line-height:1;}
-  header.appbar .store-label:empty{display:none;}
 
   nav.tabs{
     display:flex; gap:4px; background:var(--surface);
@@ -440,7 +437,6 @@
 
   @media (max-width:600px){
     header.appbar .today, header.appbar .weather{ display:none; }
-    header.appbar .store-label{ font-size:9px; }
     .zone-card .meta-row{ flex-wrap:wrap; gap:8px 18px; }
     .dash-stats{ grid-template-columns:1fr; }
   }
@@ -487,14 +483,9 @@
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <input type="text" id="adminNewStoreCode" placeholder="Store code (e.g. 558)" style="flex:1; min-width:120px; padding:9px 11px; border:1.5px solid var(--line); border-radius:8px; font-size:14px;"/>
         <input type="text" id="adminNewStoreName" placeholder="Location name (e.g. Melbourne Airport)" style="flex:2; min-width:180px; padding:9px 11px; border:1.5px solid var(--line); border-radius:8px; font-size:14px;"/>
-      </div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
-        <input type="text" id="adminNewStoreLat" placeholder="Latitude (e.g. -31.95)" inputmode="decimal" autocomplete="off" style="flex:1; min-width:120px; padding:9px 11px; border:1.5px solid var(--line); border-radius:8px; font-size:14px;"/>
-        <input type="text" id="adminNewStoreLon" placeholder="Longitude (e.g. 115.86)" inputmode="decimal" autocomplete="off" style="flex:1; min-width:120px; padding:9px 11px; border:1.5px solid var(--line); border-radius:8px; font-size:14px;"/>
         <button class="btn btn-primary" id="adminAddStoreBtn">Add store</button>
         <button class="btn btn-ghost" id="adminStoreCancelEdit" style="display:none;">Cancel edit</button>
       </div>
-      <div class="subtext" style="margin-top:6px; margin-bottom:0; font-size:12px;">Latitude and longitude are optional — leave them blank to look the location up by name. Enter them (south and west are negative) if the name isn’t recognised.</div>
       <div id="adminStoreStatus" class="subtext" style="margin-top:8px; margin-bottom:0;"></div>
       <div id="adminStoreList" style="margin-top:14px;"></div>
     </div>
@@ -521,9 +512,8 @@
     <span class="tagline">Smart Load-Out. Simplified.</span>
   </div>
   <div style="display:flex; align-items:center; gap:12px;">
-    <span class="version-tag" id="versionTagRight">3.97.0b</span>
+    <span class="version-tag" id="versionTagRight">3.80.0b</span>
     <div style="display:flex; align-items:center; gap:9px;">
-      <span class="store-label" id="storeLabel"></span>
       <span class="today mono" id="todayLabel"></span>
       <span class="weather mono" id="weatherLabel"></span>
     </div>
@@ -815,7 +805,7 @@
 
     <div class="card">
       <h2>Look up by Order No.</h2>
-      <div class="subtext">Type an Order No. — every record of it appears instantly, newest first. Orders are kept for 90 days.</div>
+      <div class="subtext">Type an Order No. — matching details for the date above appear instantly.</div>
       <label class="field">
         <span class="lbl">Order No.</span>
         <input type="text" id="fOrderNoLive" placeholder="e.g. 100234" autocomplete="off"/>
@@ -906,15 +896,11 @@
           </div>
           <div id="repUfStep2" style="display:none; margin-top:12px;">
             <div class="subtext" id="repUfOrderInfo" style="margin-bottom:8px;"></div>
-            <span class="lbl">Case no. <span style="font-weight:400; opacity:.7;">(optional)</span></span>
-            <input type="text" id="repUfCaseNo" placeholder="Case No. (if you have one)" autocomplete="off" style="width:100%; margin-bottom:10px;"/>
             <span class="lbl">Reason (tick all that apply)</span>
             <details class="reasons-dd" id="repReasonsDd">
               <summary id="repReasonsSummary">Select reasons…</summary>
               <div class="reasons-panel" id="repReasonsPanel"></div>
             </details>
-            <span class="lbl" style="display:block; margin-top:10px;">Notified CR?</span>
-            <select id="repUfNotified" style="width:100%;"><option value="">Select…</option><option value="yes">Yes</option><option value="no">No</option></select>
             <div class="btn-row" style="margin-top:10px;">
               <button class="btn btn-primary" id="repUfAddBtn" type="button">Add order</button>
               <button class="btn btn-ghost" id="repUfCancelBtn" type="button">Cancel</button>
@@ -1115,7 +1101,7 @@
       <div id="activityChangeLog"></div>
       <div id="activityBackupsWrap" style="display:none; margin-top:18px;">
         <h2 style="font-size:16px;">Safety copies</h2>
-        <div class="subtext">A copy of a date’s data is saved automatically just before it is re-uploaded, deleted or has scans cleared (the latest 40 are kept, and copies older than the 90-day retention are dropped). Restoring replaces that date’s current data with the copy — the current data is saved as a safety copy first. VJ01 / master access only.</div>
+        <div class="subtext">A copy of a date’s data is saved automatically just before it is re-uploaded, deleted or has scans cleared (the latest 40 are kept, and copies older than the 30-day retention are dropped). Restoring replaces that date’s current data with the copy — the current data is saved as a safety copy first. VJ01 / master access only.</div>
         <div id="activityBackups"></div>
         <div class="subtext" id="restoreStatus" style="margin-top:10px; margin-bottom:0;"></div>
       </div>
@@ -1558,7 +1544,7 @@ function applyTranslations(){
 /* ---- Shared (Firebase-backed) storage: all real app data, synced across every device ---- */
 let currentStoreCode = null;
 let currentUserCode = null;
-let currentUserRole = null; // 'manager' | 'coworker' | 'viewer'
+let currentUserRole = null; // 'manager' | 'coworker'
 let currentUserIsMasterAccess = false; // true for VJ01 or any other admin-created master code — full feature access, not just standard manager
 function storeKey(suffix){
   return 'loadout:'+currentStoreCode+':'+suffix;
@@ -1811,11 +1797,7 @@ async function loadReportDataCached(date){
 }
 
 /* ---- Data retention: keep only the last RETENTION_DAYS calendar days ---- */
-const RETENTION_DAYS = 90; // 3 months of full day data (Dashboard, Activity Log, trends, backups)
-// Some features read every retained day on each use. Those are kept to the most recent 30 days so that going to
-// 90 days of retention doesn't triple the data downloaded on every scan / search; older orders come from the
-// small per-order archive instead.
-const DIRECT_LOOKUP_DAYS = 30;
+const RETENTION_DAYS = 30; // 1 month
 function isoDaysAgo(n){
   const d = new Date();
   d.setDate(d.getDate()-n);
@@ -1823,97 +1805,21 @@ function isoDaysAgo(n){
   const local = new Date(d.getTime()-tz*60000);
   return local.toISOString().slice(0,10);
 }
-/* ---- Order archive: Look up by Order No. reaches back ORDER_ARCHIVE_DAYS (90) ----
-   Full day files are heavy, so Look up by Order No. only reads the last DIRECT_LOOKUP_DAYS (30) of them. As soon as a day
-   is older than that, every order on it (plus its failed / not-fulfilled report entries) is copied into a small
-   per-order record, "orderidx/<orderNo>", so one order can be looked up with a single read. Reports are kept
-   for REPORT_KEEP_DAYS (90). The archive builds up from the day this version is installed — days that were
-   already removed earlier can't be recovered. */
-const ORDER_ARCHIVE_DAYS = 90; // kept deliberately modest to go easy on Firebase storage
-const REPORT_KEEP_DAYS = 90;
-const ARCHIVE_ORDER_OK = /^[A-Za-z0-9_-]{4,40}$/;
-function orderIdxPath(orderNo){ return fbSafeKey(storeKey('orderidx'))+'/'+fbSafeKey(orderNo); } // nested, so a store's whole archive is ONE top-level key
-async function loadOrderIndexEntry(orderNo){
-  if(!ARCHIVE_ORDER_OK.test(String(orderNo||''))) return null;
-  try{
-    let raw;
-    if(fbReady){ const snap = await fbDatabase.ref(orderIdxPath(orderNo)).get(); raw = snap.exists() ? snap.val() : null; }
-    else raw = await localGet(storeKey('orderidx:'+orderNo));
-    return raw ? JSON.parse(raw) : null;
-  }catch(e){ console.error('order index read failed', e); return null; }
-}
-async function saveOrderIndexEntry(orderNo, entry){
-  try{
-    const raw = JSON.stringify(entry);
-    if(fbReady){ await fbDatabase.ref(orderIdxPath(orderNo)).set(raw); return true; }
-    return await localSet(storeKey('orderidx:'+orderNo), raw) !== false;
-  }catch(e){ console.error('order index write failed', e); return false; }
-}
-async function loadArchivedDays(){
-  const raw = await storeGet(storeKey('archived'));
-  if(!raw) return [];
-  try{ return JSON.parse(raw); }catch(e){ return []; }
-}
-async function archiveDayToOrderIndex(date){
-  try{
-    const day = await loadDay(date);
-    const report = await loadReportData(date);
-    const by = {};
-    const slot = no => by[no] || (by[no] = { e:[], f:[], a:[] });
-    if(day && Array.isArray(day.records)){
-      day.records.forEach(r=>{ if(r && r.orderNo && ARCHIVE_ORDER_OK.test(String(r.orderNo))) slot(String(r.orderNo)).e.push(Object.assign({}, r, { date })); });
-    }
-    if(report){
-      if(report.repFailed==='yes') parseUnfulfilled(report.repUnfulfilled).forEach(u=>{ if(ARCHIVE_ORDER_OK.test(String(u.orderNo))) slot(String(u.orderNo)).f.push(Object.assign({ returnedOn:date }, u)); });
-      if(report.repAllFulfilled==='no') parseAfOrders(report.repAfOrders).forEach(u=>{ if(ARCHIVE_ORDER_OK.test(String(u.orderNo))) slot(String(u.orderNo)).a.push(Object.assign({ reportDate:date }, u)); });
-    }
-    const keepFrom = isoDaysAgo(ORDER_ARCHIVE_DAYS-1);
-    const nos = Object.keys(by);
-    let allOk = true;
-    for(let i=0; i<nos.length; i+=10){
-      await Promise.all(nos.slice(i, i+10).map(async no=>{
-        const cur = (await loadOrderIndexEntry(no)) || { v:1, e:[], f:[], a:[] };
-        // Replace anything already stored for this date (so re-running is harmless) and drop entries older than a year.
-        const merge = (arr, add, key)=> (arr||[]).filter(x=>x[key]!==date).concat(add).filter(x=>String(x[key]||'')>=keepFrom);
-        cur.e = merge(cur.e, by[no].e, 'date');
-        cur.f = merge(cur.f, by[no].f, 'returnedOn');
-        cur.a = merge(cur.a, by[no].a, 'reportDate');
-        if(!(await saveOrderIndexEntry(no, cur))) allOk = false;
-      }));
-    }
-    return allOk;
-  }catch(e){ console.error('archive failed for '+date, e); return false; }
-}
 async function cleanupOldData(){
-  const cutoff = isoDaysAgo(RETENTION_DAYS-1); // days older than this are removed
-  const archiveBefore = isoDaysAgo(DIRECT_LOOKUP_DAYS-1); // days older than this are copied into the per-order archive
+  const cutoff = isoDaysAgo(RETENTION_DAYS-1); // e.g. today, today-1, today-2 for RETENTION_DAYS=3
   const dates = await loadDatesIndex();
   const keep = [];
   let removedAny = false;
-  let archived = null, archivedChanged = false;
   for(const d of dates){
-    if(d < archiveBefore){
-      if(archived===null) archived = new Set(await loadArchivedDays());
-      if(!archived.has(d)){
-        // Copy the day's orders into the per-order archive; if that can't be saved, never delete the day — retry next time.
-        const ok = await archiveDayToOrderIndex(d);
-        if(ok){ archived.add(d); archivedChanged = true; }
-        else{ keep.push(d); continue; }
-      }
-    }
     if(d >= cutoff){
       keep.push(d);
     }else{
       await storeDelete(storeKey('day:'+d));
+      await storeDelete(storeKey('report:'+d));
       removedAny = true;
     }
   }
-  if(archivedChanged) await storeSet(storeKey('archived'), JSON.stringify([...archived].sort().slice(-(ORDER_ARCHIVE_DAYS+30))));
-  if(removedAny){
-    await saveDatesIndex(keep);
-    // Reports are small and kept for REPORT_KEEP_DAYS; clear the few days that have just passed that limit.
-    for(let i=0; i<14; i++) await storeDelete(storeKey('report:'+isoDaysAgo(REPORT_KEEP_DAYS+i)));
-  }
+  if(removedAny) await saveDatesIndex(keep);
   try{ await pruneOldBackups(cutoff); }catch(e){ console.error('backup prune failed', e); }
 }
 
@@ -1955,20 +1861,6 @@ function weatherSymbolForCode(code){
   return '';
 }
 
-// City / location name and store code, shown in the header next to the date and weather.
-async function updateStoreLabel(){
-  const el = document.getElementById('storeLabel');
-  if(!el) return;
-  if(!currentStoreCode){ el.textContent = ''; return; }
-  let name = '';
-  try{
-    const registry = await loadStoreRegistry();
-    const loc = registry[currentStoreCode] || FALLBACK_STORE_LOCATIONS[currentStoreCode];
-    name = loc && loc.name ? loc.name : '';
-  }catch(e){ const loc = FALLBACK_STORE_LOCATIONS[currentStoreCode]; name = loc ? loc.name : ''; }
-  el.textContent = (name ? name+' \u00b7 ' : '')+'Store '+currentStoreCode;
-}
-
 async function fetchWeather(){
   const el = document.getElementById('weatherLabel');
   if(!el || !currentStoreCode) return;
@@ -1976,7 +1868,7 @@ async function fetchWeather(){
   const loc = registry[currentStoreCode] || FALLBACK_STORE_LOCATIONS[currentStoreCode];
   if(!loc || loc.lat===undefined || loc.lon===undefined) return; // no known coordinates for this store yet — nothing to show
   try{
-    const url = 'https://api.open-meteo.com/v1/forecast?latitude='+loc.lat+'&longitude='+loc.lon+'&current=temperature_2m,weather_code&timezone=auto';
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude='+loc.lat+'&longitude='+loc.lon+'&current=temperature_2m,weather_code&timezone=Australia%2FAdelaide';
     const res = await fetch(url);
     if(!res.ok) throw new Error('weather fetch failed');
     const data = await res.json();
@@ -2329,7 +2221,6 @@ let reportInterval = null;
 let preloadInterval = null;
 let searchHasRun = false;
 function showView(name){
-  if(currentUserRole==='viewer' && !VIEWER_VIEWS.includes(name)) name = 'dashboard'; // view-only users never reach other pages
   checkDateRollover();
   document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.toggle('active', b.dataset.view===name));
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
@@ -2585,7 +2476,6 @@ async function initApp(){
   await cleanupOldData();
   refreshDashboard();
   dashboardInterval = setInterval(refreshDashboard, 3000);
-  updateStoreLabel();
   fetchWeather();
   setInterval(fetchWeather, 20*60*1000); // weather doesn't need second-by-second accuracy
   await renderZoneAssignment();
@@ -2635,25 +2525,8 @@ async function isMasterAccessCode(code){
 }
 
 const MANAGER_CODES = ['M01','TL01','LL01','NTL01','VJ01'];
-// The master user's internal ID stays 'VJ01' (so all history and permission checks carry on), but 'VJ01'
-// can no longer be typed to log in. The master login code is NOT stored in this file — only a salted,
-// deliberately slow hash of it (PBKDF2, 200,000 rounds), so it can't simply be read from the page source.
-const MASTER_ID = 'VJ01';
-const MASTER_LOGIN_SALT = 'iload-master-v1';
-const MASTER_LOGIN_HASH = 'b4f01f04cab04fa8dd38685ab4e391d12b89a99c162adbd2f3603072f014397d';
-async function isMasterLoginCode(typed){
-  try{
-    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(typed), 'PBKDF2', false, ['deriveBits']);
-    const bits = await crypto.subtle.deriveBits({ name:'PBKDF2', hash:'SHA-256', salt:new TextEncoder().encode(MASTER_LOGIN_SALT), iterations:200000 }, key, 256);
-    return Array.from(new Uint8Array(bits)).map(b=>b.toString(16).padStart(2,'0')).join('') === MASTER_LOGIN_HASH;
-  }catch(e){ return false; }
-}
 const COWORKER_CODES = ['CW01','CW02','CW03','CW04','CW05','CW06','CW07','CW08','CW09','CW10','N01','N02','N03','N04','N05','N06','N07'];
 const MANAGER_ONLY_VIEWS = ['upload','preload','forms','report'];
-// View-only access (e.g. CR01): the Dashboard and Records pages and nothing else — no scanning,
-// uploading, forms, reports or Activity Log.
-const VIEWER_CODES = ['CR01'];
-const VIEWER_VIEWS = ['dashboard','search'];
 const ACTIVITY_LOG_CODES = ['M01','TL01','NTL01','VJ01']; // LL01 is a manager but does NOT get this page
 
 async function logActivity(userCode, event){
@@ -2739,8 +2612,7 @@ async function renderMyActivityToday(){
 
 async function renderUploadHistory(){
   const box = document.getElementById('activityUploadHistory');
-  const uhFrom = isoDaysAgo(DIRECT_LOOKUP_DAYS-1); // whole day files are read here, so only the last 30 days are listed
-  const dates = (await loadDatesIndex()).filter(d=>d>=uhFrom);
+  const dates = await loadDatesIndex();
   const days = await Promise.all(dates.map(d=>loadDay(d)));
   const entries = [];
   days.forEach((day, i)=>{
@@ -2869,41 +2741,15 @@ function nextScanBreakdownHtml(records){
 function activityCredits(r){
   if(r.status!=='delivered' || !r.completedBy) return [];
   const t = deliveredTrolleys(r);
-  const n = t.store + t.empu;
   const at = r.deliveredAt || null;
-  // Each delivered (second) scan is one trolley and belongs to whoever made that scan — so an order where a Store
-  // user delivered one trolley and an N user the next gives one to each, matching the Store / EMPU split in the statistics.
-  const evs = (Array.isArray(r.scanLog) && r.scanLog.length) ? scanEventsOf(r).filter(e=>e.k==='delivered' && e.by) : []; // real scan log only — not the one reconstructed for old records
-  if(evs.length){
-    const by = {}, order = [];
-    evs.forEach(e=>{
-      if(!by[e.by]){ by[e.by] = { n:0, at:e.at }; order.push(e.by); }
-      by[e.by].n++; if(String(e.at) > String(by[e.by].at)) by[e.by].at = e.at;
-    });
-    // Keep the total equal to the statistics' trolley count for the order.
-    let diff = n - evs.length;
-    if(diff > 0){
-      if(!by[r.completedBy]){ by[r.completedBy] = { n:0, at }; order.push(r.completedBy); }
-      by[r.completedBy].n += diff;
-    }else if(diff < 0){
-      for(let i=order.length-1; i>=0 && diff<0; i--){
-        const u = by[order[i]], take = Math.min(u.n, -diff);
-        u.n -= take; diff += take;
-      }
-    }
-    return order.filter(u=>by[u].n > 0).map(u=>{
-      const c = { user:u, n:by[u].n, at:by[u].at };
-      if(N_CODES.includes(u) && !N_CODES.includes(r.completedBy)) c.note = 're-scanned by '+r.completedBy;
-      return c;
-    });
+  if(N_CODES.includes(r.completedBy) || !isEmpuRecord(r)){
+    return [{ user:r.completedBy, n:t.store+t.empu, at }];
   }
-  // Older records without a scan log: best guess from who started / finished the order.
-  if(!isEmpuRecord(r)) return [{ user:r.completedBy, n, at }];
-  const nUser = N_CODES.includes(r.completedBy) ? r.completedBy : (N_CODES.includes(r.scannedBy) ? r.scannedBy : null);
-  if(!nUser) return [{ user:r.completedBy, n, at }];
-  const storeUser = !N_CODES.includes(r.completedBy) ? r.completedBy : (r.scannedBy && !N_CODES.includes(r.scannedBy) ? r.scannedBy : null);
-  const out = [{ user:nUser, n:Math.max(t.empu,1) + (storeUser ? 0 : t.store), at, note: nUser!==r.completedBy ? 're-scanned by '+r.completedBy : '' }];
-  if(t.store>0 && storeUser) out.push({ user:storeUser, n:t.store, at });
+  const ev = scanEventsOf(r).find(e=>e.k==='delivered' && N_CODES.includes(e.by));
+  const nUser = ev ? ev.by : (N_CODES.includes(r.scannedBy) ? r.scannedBy : null);
+  if(!nUser) return [{ user:r.completedBy, n:t.store+t.empu, at }];
+  const out = [{ user:nUser, n:Math.max(t.empu,1), at: ev ? ev.at : at, note:'re-scanned by '+r.completedBy }];
+  if(t.store>0) out.push({ user:r.completedBy, n:t.store, at });
   return out;
 }
 async function renderActivityLog(){
@@ -3024,11 +2870,9 @@ async function renderActivityLog(){
   }
 
   const userMap = {};
-  const viewerMap = {}; // view-only users (e.g. CR01) can't scan, so they're listed separately with just their login times
   allUsersLog.forEach(e=>{
-    const m = VIEWER_CODES.includes(e.userCode) ? viewerMap : userMap;
-    if(!m[e.userCode]) m[e.userCode] = { logins:[], logouts:[] };
-    (e.event==='login' ? m[e.userCode].logins : m[e.userCode].logouts).push(e.ts);
+    if(!userMap[e.userCode]) userMap[e.userCode] = { logins:[], logouts:[] };
+    (e.event==='login' ? userMap[e.userCode].logins : userMap[e.userCode].logouts).push(e.ts);
   });
   Object.keys(completedCounts).concat(Object.keys(pendingCounts), Object.keys(preloadCounts)).forEach(code=>{
     if(!userMap[code]) userMap[code] = { logins:[], logouts:[] };
@@ -3038,17 +2882,8 @@ async function renderActivityLog(){
   const userCodes = Object.keys(userMap).sort();
   const anyPreload = Object.keys(preloadCounts).length > 0;
   const summaryBox = document.getElementById('activityUserSummary');
-  const viewerCodes = Object.keys(viewerMap).sort();
-  const viewerHtml = viewerCodes.length
-    ? '<div style="margin-top:16px; font-weight:700; font-size:14px;">View-only access <span class="subtext" style="margin:0; font-weight:400;">\u00b7 Dashboard and Records only</span></div>'
-      + '<table style="margin-top:6px;"><thead><tr><th>User</th><th>Login</th><th>Logout</th></tr></thead><tbody>'
-      + viewerCodes.map(code=>{
-          const u = viewerMap[code];
-          return '<tr><td class="mono">'+escapeHtml(code)+'</td><td>'+(u.logins.length ? u.logins.sort().map(fmtTime).join(', ') : '\u2014')+'</td><td>'+(u.logouts.length ? u.logouts.sort().map(fmtTime).join(', ') : '\u2014')+'</td></tr>';
-        }).join('')+'</tbody></table>'
-    : '';
   if(!userCodes.length){
-    summaryBox.innerHTML = (viewerHtml || '<div class="subtext" style="margin-bottom:0;">No activity recorded for '+date+'.</div>');
+    summaryBox.innerHTML = '<div class="subtext" style="margin-bottom:0;">No activity recorded for '+date+'.</div>';
   }else{
     const rows = userCodes.map(code=>{
       const u = userMap[code];
@@ -3060,8 +2895,7 @@ async function renderActivityLog(){
     }).join('');
     const sumOf = o => Object.values(o).reduce((a,b)=>a+b,0);
     summaryBox.innerHTML = '<table><thead><tr><th>User</th><th>Login</th><th>Logout</th><th>Transit</th><th>Delivered</th>'+(anyPreload ? '<th>Preloaded</th>' : '')+'</tr></thead><tbody>'+rows+'</tbody></table>'
-      + '<div class="subtext" style="margin-top:10px; margin-bottom:0;">Delivered counts trolleys (an order with 2 trolleys counts 2) and excludes preloaded orders, so the total here, <b>'+sumOf(completedCounts)+'</b>, matches \u201cTotal trolleys delivered\u201d above.'+(anyPreload ? ' Preloaded deliveries ('+sumOf(preloadCounts)+') are shown separately.' : '')+'</div>'
-      + viewerHtml;
+      + '<div class="subtext" style="margin-top:10px; margin-bottom:0;">Delivered counts trolleys (an order with 2 trolleys counts 2) and excludes preloaded orders, so the total here, <b>'+sumOf(completedCounts)+'</b>, matches \u201cTotal trolleys delivered\u201d above.'+(anyPreload ? ' Preloaded deliveries ('+sumOf(preloadCounts)+') are shown separately.' : '')+'</div>';
   }
 
   // Order-level detail, consolidated across every user for this date.
@@ -3704,14 +3538,13 @@ function applyRoleUI(role){
     const view = btn.dataset.view;
     const isManagerOnly = MANAGER_ONLY_VIEWS.includes(view);
     let hide = isManagerOnly && role==='coworker';
-    if(role==='viewer') hide = !VIEWER_VIEWS.includes(view);
     if(N_CODE_EXTRA_ACCESS_VIEWS.includes(view) && N_CODES.includes(currentUserCode)) hide = false;
     btn.style.display = hide ? 'none' : '';
   });
   const activityBtn = document.getElementById('activityTabBtn');
   activityBtn.style.display = (ACTIVITY_LOG_CODES.includes(currentUserCode) || currentUserIsMasterAccess || role==='coworker') ? '' : 'none';
-  document.getElementById('userBadge').textContent = currentUserCode===MASTER_ID ? 'Master' : currentUserCode; // the master login code is never shown on screen
-  showView(role==='manager' || role==='viewer' ? 'dashboard' : 'scan');
+  document.getElementById('userBadge').textContent = currentUserCode;
+  showView(role==='manager' ? 'dashboard' : 'scan');
 }
 
 async function showLoginGate(stage){
@@ -3950,14 +3783,12 @@ document.getElementById('adminBackBtn').addEventListener('click', ()=>{
 });
 
 document.getElementById('userCodeSubmit').addEventListener('click', async ()=>{
-  let val = document.getElementById('userCodeInput').value.trim().toUpperCase();
+  const val = document.getElementById('userCodeInput').value.trim().toUpperCase();
   let role = null;
   let isMaster = false;
-  if(val!==MASTER_ID && MANAGER_CODES.includes(val)) role = 'manager';
+  if(MANAGER_CODES.includes(val)) role = 'manager';
   else if(COWORKER_CODES.includes(val)) role = 'coworker';
-  else if(VIEWER_CODES.includes(val)) role = 'viewer';
-  else if(val!==MASTER_ID && await isMasterAccessCode(val)){ role = 'manager'; isMaster = true; }
-  else if(val!==MASTER_ID && await isMasterLoginCode(val)){ role = 'manager'; val = MASTER_ID; } // the master login code signs in as the master user (admin-created master codes: full access, any store)
+  else if(await isMasterAccessCode(val)){ role = 'manager'; isMaster = true; } // master codes get full feature access, for any store
   if(!role){
     document.getElementById('userCodeError').textContent = 'Unrecognised user code.';
     return;
@@ -4269,8 +4100,7 @@ const ZONE_OPTIONS = ['1','2','3','4','5','6','7','A','B','C','D','E1','E2','E3'
 const VEHICLE_TYPE_HISTORY_START = '2026-09-25';
 
 async function buildVehicleTypeHistoryMap(beforeDate){
-  const vFrom = isoDaysAgo(DIRECT_LOOKUP_DAYS-1); // each driver's most recent type — the last 30 days is plenty
-  const dates = (await loadDatesIndex()).filter(d => d >= VEHICLE_TYPE_HISTORY_START && d >= vFrom && d < beforeDate).sort();
+  const dates = (await loadDatesIndex()).filter(d => d >= VEHICLE_TYPE_HISTORY_START && d < beforeDate).sort();
   const map = {};
   // Oldest first, so each later date's assignment overwrites earlier ones —
   // the map ends up holding each driver's MOST RECENT prior vehicle type.
@@ -6000,16 +5830,10 @@ function confirmDialog(title, bodyHtml, proceedLabel){
    reveal this hash, and a determined person could look it up or crack it).
    Storing the SHA-256 hash rather than the password itself, so it isn't
    sitting in plain text in the file. */
-const ADMIN_PASSWORD_SALT = 'iload-admin-v1';
-const ADMIN_PASSWORD_HASH = '43861ef1ba462c35d08fbccf1b79d90471f50fc6ca5ca561a884cfdd21360438'; // PBKDF2-SHA256, 200,000 rounds — the password itself is not stored anywhere in this file
+const ADMIN_PASSWORD_HASH = '611801d2f5a118c2ab16abfe23a293f504cace81ab8fcf80285754be7ba2da71';
 
 let adminUnlockedThisSession = false; // resets on page reload/logout by design — re-enter each session
 
-async function adminPasswordHash(text){
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(text), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name:'PBKDF2', hash:'SHA-256', salt:new TextEncoder().encode(ADMIN_PASSWORD_SALT), iterations:200000 }, key, 256);
-  return Array.from(new Uint8Array(bits)).map(b=>b.toString(16).padStart(2,'0')).join('');
-}
 async function sha256Hex(text){
   const enc = new TextEncoder().encode(text);
   const buf = await crypto.subtle.digest('SHA-256', enc);
@@ -6037,8 +5861,7 @@ function requireAdminUnlock(){
     }
     async function onSubmit(){
       const entered = input.value;
-      let hash = '';
-      try{ hash = await adminPasswordHash(entered); }catch(e){}
+      const hash = await sha256Hex(entered);
       if(hash === ADMIN_PASSWORD_HASH){
         adminUnlockedThisSession = true;
         cleanup(true);
@@ -6142,8 +5965,6 @@ async function startEditStore(code){
   codeInput.value = code;
   codeInput.disabled = true; // the code is the database key — changing it would orphan the store's existing data, so only the name (and re-resolved coordinates) can be edited
   document.getElementById('adminNewStoreName').value = loc.name || '';
-  document.getElementById('adminNewStoreLat').value = loc.lat!==undefined ? loc.lat : '';
-  document.getElementById('adminNewStoreLon').value = loc.lon!==undefined ? loc.lon : '';
   document.getElementById('adminAddStoreBtn').textContent = 'Save changes';
   document.getElementById('adminStoreCancelEdit').style.display = '';
   document.getElementById('adminStoreStatus').textContent = 'Editing store '+code+'.';
@@ -6155,8 +5976,6 @@ function cancelEditStore(){
   codeInput.value = '';
   codeInput.disabled = false;
   document.getElementById('adminNewStoreName').value = '';
-  document.getElementById('adminNewStoreLat').value = '';
-  document.getElementById('adminNewStoreLon').value = '';
   document.getElementById('adminAddStoreBtn').textContent = 'Add store';
   document.getElementById('adminStoreCancelEdit').style.display = 'none';
   document.getElementById('adminStoreStatus').textContent = '';
@@ -6190,7 +6009,6 @@ document.getElementById('adminAddStoreBtn').addEventListener('click', async ()=>
   const code = document.getElementById('adminNewStoreCode').value.trim();
   const name = document.getElementById('adminNewStoreName').value.trim();
   const isEditing = !!editingStoreCode;
-  statusEl.style.color = '';
 
   if(!code){ statusEl.textContent = 'Enter a store code.'; return; }
   if(!name){ statusEl.textContent = 'Enter a location name.'; return; }
@@ -6203,34 +6021,20 @@ document.getElementById('adminAddStoreBtn').addEventListener('click', async ()=>
     return;
   }
 
-  // Coordinates: typed latitude/longitude win; otherwise they are looked up from the location name
-  // (trying a few simpler spellings, preferring an Australian match). A lookup failure never blocks
-  // registering the store — weather just won't show until coordinates are added via Edit.
-  const latTxt = document.getElementById('adminNewStoreLat').value.trim();
-  const lonTxt = document.getElementById('adminNewStoreLon').value.trim();
-  let lat, lon, source = '';
-  if(latTxt || lonTxt){
-    const la = Number(latTxt), lo = Number(lonTxt);
-    if(!latTxt || !lonTxt || !isFinite(la) || !isFinite(lo) || la<-90 || la>90 || lo<-180 || lo>180){
-      statusEl.style.color = 'var(--danger)';
-      statusEl.textContent = 'Enter both latitude (-90 to 90) and longitude (-180 to 180) as numbers, or leave both blank.';
-      return;
+  // Coordinates are resolved automatically from the location name, rather
+  // than requiring manual entry — weather just won't show for this store if
+  // the lookup fails, but the store itself (what actually matters for
+  // login) still registers fine either way.
+  statusEl.textContent = 'Looking up '+name+'…';
+  let lat, lon;
+  try{
+    const geoRes = await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(name)+'&count=1&language=en&format=json');
+    const geoData = await geoRes.json();
+    if(geoData && geoData.results && geoData.results[0]){
+      lat = geoData.results[0].latitude;
+      lon = geoData.results[0].longitude;
     }
-    lat = la; lon = lo; source = 'entered';
-  }else{
-    statusEl.style.color = '';
-    statusEl.textContent = 'Looking up '+name+'\u2026';
-    const tries = [...new Set([name, name.replace(/[0-9]+/g,'').replace(/\s+/g,' ').trim(), name.split(/\s+/)[0]])].filter(Boolean);
-    for(const q of tries){
-      try{
-        const geoRes = await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(q)+'&count=10&language=en&format=json');
-        const geoData = await geoRes.json();
-        const results = (geoData && geoData.results) || [];
-        const hit = results.find(r=>r.country_code==='AU') || results[0];
-        if(hit){ lat = hit.latitude; lon = hit.longitude; source = 'looked up'; break; }
-      }catch(e){ /* try the next spelling */ }
-    }
-  }
+  }catch(e){ /* geocoding failed — proceed without coordinates */ }
 
   registry[code] = (lat!==undefined && lon!==undefined) ? { name, lat, lon } : { name };
   const ok = await saveStoreRegistry(registry);
@@ -6238,22 +6042,10 @@ document.getElementById('adminAddStoreBtn').addEventListener('click', async ()=>
 
   const verb = isEditing ? 'updated' : 'registered';
   if(isEditing) cancelEditStore(); // resets the form back to "add" mode
-  else{ ['adminNewStoreCode','adminNewStoreName','adminNewStoreLat','adminNewStoreLon'].forEach(id=>{ document.getElementById(id).value = ''; }); }
-
-  if(lat===undefined){
-    statusEl.innerHTML = '<span style="color:var(--warning); font-weight:700;">Store '+escapeHtml(code)+' '+verb+', but the location wasn\u2019t recognised \u2014 weather won\u2019t show for it. Click Edit on its row and enter its latitude and longitude.</span>';
-  }else{
-    // Fetch the weather right away so the result is visible, not assumed.
-    let wx = '';
-    try{
-      const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&current=temperature_2m,weather_code&timezone=auto');
-      const d = await r.json();
-      const t = d && d.current && d.current.temperature_2m;
-      if(t!==undefined && t!==null) wx = ' Weather check: '+weatherSymbolForCode(d.current.weather_code)+' '+Math.round(t)+'\u00b0C.';
-    }catch(e){}
-    statusEl.innerHTML = '<span style="color:var(--success); font-weight:700;">Store '+escapeHtml(code)+' '+verb+' ('+(source==='entered' ? 'coordinates entered' : 'location found')+': '+Number(lat).toFixed(4)+', '+Number(lon).toFixed(4)+').'+escapeHtml(wx)+'</span>'
-      + (wx ? '' : ' <span class="subtext" style="margin:0;">Couldn\u2019t fetch the weather just now \u2014 it will show in the header once online.</span>');
-  }
+  else{ document.getElementById('adminNewStoreCode').value = ''; document.getElementById('adminNewStoreName').value = ''; }
+  statusEl.innerHTML = (lat!==undefined)
+    ? '<span style="color:var(--success); font-weight:700;">Store '+escapeHtml(code)+' '+verb+'.</span>'
+    : '<span style="color:var(--warning); font-weight:700;">Store '+escapeHtml(code)+' '+verb+', but the location wasn\u2019t recognised — weather won\u2019t show for it. Try a more specific name to fix this later.</span>';
   await renderAdminStoreList();
 });
 
@@ -6269,7 +6061,7 @@ document.getElementById('adminCreateMasterBtn').addEventListener('click', async 
   const statusEl = document.getElementById('adminMasterStatus');
   const code = document.getElementById('adminMasterCodeInput').value.trim().toUpperCase();
   if(!code){ statusEl.textContent = 'Enter a code.'; return; }
-  if(MANAGER_CODES.includes(code) || COWORKER_CODES.includes(code) || VIEWER_CODES.includes(code)){
+  if(MANAGER_CODES.includes(code) || COWORKER_CODES.includes(code)){
     statusEl.textContent = 'That code is already in use as a regular user code.';
     return;
   }
@@ -6534,8 +6326,7 @@ function extractOrderNoFromScan(raw){
    this order number — this is what catches a rebooked order (same order no.
    reused for a new delivery attempt after a prior return). */
 async function findPriorDeliveryDate(orderNo, beforeDate){
-  const from = isoDaysAgo(DIRECT_LOOKUP_DAYS-1); // sequential reads on every unmatched scan, so kept to the last 30 days
-  const dates = (await loadDatesIndex()).filter(d=>d>=from);
+  const dates = await loadDatesIndex();
   for(const d of dates){
     if(d >= beforeDate) continue;
     const dObj = await loadDay(d);
@@ -7061,11 +6852,10 @@ async function liveOrderLookup(){
   if(!val){ resultEl.innerHTML = ''; return; }
 
   // loadDatesIndex() only ever holds dates within the retention window, so
-  // this is bounded to the last DIRECT_LOOKUP_DAYS (30) —
+  // this is already naturally bounded to the last RETENTION_DAYS (30) —
   // fetched in parallel since a 9-digit order number can be typed quickly
   // and this runs on every keystroke.
-  const directFrom = isoDaysAgo(DIRECT_LOOKUP_DAYS-1);
-  const dates = (await loadDatesIndex()).filter(d=>d>=directFrom); // older days are in the per-order archive
+  const dates = await loadDatesIndex();
   if(myToken !== liveOrderLookupToken) return;
   const days = await Promise.all(dates.map(d=>loadDay(d)));
   if(myToken !== liveOrderLookupToken) return; // a newer keystroke superseded this lookup
@@ -7082,7 +6872,7 @@ async function liveOrderLookup(){
   // card, with their scan history, so they aren't listed a second time.
   // Plain calendar arithmetic (no time-zone shift) — tomorrow back through the retention window.
   const [ty,tm,td] = todayISO().split('-').map(Number);
-  const preDates = []; for(let i=-1; i<=DIRECT_LOOKUP_DAYS; i++) preDates.push(new Date(Date.UTC(ty, tm-1, td-i)).toISOString().slice(0,10));
+  const preDates = []; for(let i=-1; i<=RETENTION_DAYS; i++) preDates.push(new Date(Date.UTC(ty, tm-1, td-i)).toISOString().slice(0,10));
   const preLists = await Promise.all(preDates.map(d=>loadPreloadOrdersCached(d)));
   if(myToken !== liveOrderLookupToken) return;
   preDates.forEach((d,i)=>{
@@ -7096,13 +6886,6 @@ async function liveOrderLookup(){
   // daily report of the day they came back — and are not on that day's
   // manifest — so every day's report is checked for this order number.
   const vkey = extractOrderNoFromScan(val);
-  // Older than the 30-day window: the per-order archive (one read) holds the manifest records and report entries.
-  const archiveEntry = await loadOrderIndexEntry(vkey);
-  if(myToken !== liveOrderLookupToken) return;
-  if(archiveEntry){
-    const liveDates = new Set(dates);
-    (archiveEntry.e||[]).filter(e=>!liveDates.has(e.date) && (e.orderNo===val || e.orderNo===vkey)).forEach(e=>matches.push(Object.assign({}, e, { archived:true })));
-  }
   const reportDates = [...new Set([...dates, todayISO()])].sort().reverse();
   const reportsList = await Promise.all(reportDates.map(d=>loadReportDataCached(d)));
   if(myToken !== liveOrderLookupToken) return;
@@ -7112,10 +6895,6 @@ async function liveOrderLookup(){
     if(r.repFailed!=='yes') return;
     parseUnfulfilled(r.repUnfulfilled).forEach(u=>{ if(u.orderNo===vkey) failedHits.push(Object.assign({ returnedOn:d }, u)); });
   });
-  if(archiveEntry){
-    const rdSet = new Set(reportDates);
-    (archiveEntry.f||[]).filter(x=>!rdSet.has(x.returnedOn)).forEach(x=>failedHits.push(Object.assign({}, x)));
-  }
   // "All Fulfilled = No" orders (not fulfilled, with their reasons) — amber, to tell them from red failed orders.
   const afHits = [];
   reportDates.forEach((d,i)=>{
@@ -7123,38 +6902,31 @@ async function liveOrderLookup(){
     if(r.repAllFulfilled!=='no') return;
     parseAfOrders(r.repAfOrders).forEach(u=>{ if(u.orderNo===vkey) afHits.push(Object.assign({ reportDate:d }, u)); });
   });
-  if(archiveEntry){
-    const rdSet = new Set(reportDates);
-    (archiveEntry.a||[]).filter(x=>!rdSet.has(x.reportDate)).forEach(x=>afHits.push(Object.assign({}, x)));
-  }
-  const afItems = afHits.map(h=>({ date:h.reportDate, rank:2, ts:(h.at ? Date.parse(h.at) : NaN), html:
+  const afItems = afHits.map(h=>({ date:h.reportDate, rank:2, html:
     '<div style="margin-top:14px; border:1.5px solid var(--warning); background:var(--warning-soft); border-radius:8px; padding:14px 16px;">'
     + '<div style="color:var(--warning); font-weight:700; margin-bottom:6px;">Order <span class="mono">'+escapeHtml(h.orderNo)+'</span> <span class="badge" style="background:var(--warning); color:#fff; margin-left:6px;">Not fulfilled</span></div>'
-    + '<div style="color:var(--warning); font-size:14px;">Reported <b>'+escapeHtml(formatDDMMYYYY(h.reportDate))+'</b>'+(h.at ? ' at <b class="mono">'+escapeHtml(new Date(h.at).toLocaleTimeString())+'</b>' : '')+'</div>'
+    + '<div style="color:var(--warning); font-size:14px;">Reported <b>'+escapeHtml(formatDDMMYYYY(h.reportDate))+'</b></div>'
     + ((h.driverNo || h.zone || h.suburb) ? '<div style="color:var(--warning); font-size:14px; margin-top:4px;">'
         + (h.driverNo ? 'Driver <b class="mono">'+escapeHtml(h.driverNo)+'</b>' : '')
         + (h.zone ? ' \u00b7 Zone <b class="mono">'+escapeHtml(h.zone)+'</b>' : '')
         + (h.suburb ? ' \u00b7 <b>'+escapeHtml(h.suburb)+'</b>' : '') + '</div>' : '')
     + '<div style="color:var(--warning); font-size:14px; margin-top:6px;">Reason: <b>'+escapeHtml(afReasonsLabel(h.reasons, h.other))+'</b></div>'
     + '</div>' }));
-  // Oldest failure is #1, the next is #2, and so on — each card shows which failure it is, not the total.
-  const failedItems = failedHits.slice().sort((a,b)=>(a.returnedOn||'').localeCompare(b.returnedOn||'')).map((h,idx)=>({ date:h.returnedOn, rank:1, ts:(h.at ? Date.parse(h.at) : NaN), html:
+  const failedItems = failedHits.map(h=>({ date:h.returnedOn, rank:1, html:
     '<div style="margin-top:14px; border:1.5px solid var(--danger); background:var(--danger-soft); border-radius:8px; padding:14px 16px; display:flex; align-items:center; justify-content:space-between; gap:12px; color:var(--danger);">'
     + '<div style="min-width:0;"><div style="color:var(--danger); font-weight:700; margin-bottom:6px;">Order <span class="mono">'+escapeHtml(h.orderNo)+'</span> <span class="badge" style="background:var(--danger); color:#fff; margin-left:6px;">Failed order</span></div>'
     + '<div style="color:var(--danger); font-size:14px;">Brought back <b>'+escapeHtml(formatDDMMYYYY(h.returnedOn))+'</b>'
-      + (h.at ? ' at <b class="mono">'+escapeHtml(new Date(h.at).toLocaleTimeString())+'</b>' : '')
       + (h.wentOut ? ' \u00b7 went out <b>'+escapeHtml(formatDDMM(h.wentOut))+'</b>' : '') + '</div>'
     + ((h.driverNo || h.zone || h.suburb) ? '<div style="color:var(--danger); font-size:14px; margin-top:4px;">'
         + (h.driverNo ? 'Driver <b class="mono">'+escapeHtml(h.driverNo)+'</b>' : '')
         + (h.zone ? ' \u00b7 Zone <b class="mono">'+escapeHtml(h.zone)+'</b>' : '')
         + (h.suburb ? ' \u00b7 <b>'+escapeHtml(h.suburb)+'</b>' : '') + '</div>' : '')
-    + '<div style="color:var(--danger); font-size:14px; margin-top:6px;">Reason: <b>'+escapeHtml(reasonsText(h.reasons))+'</b></div>'
-    + '<div style="color:var(--danger); font-size:14px; margin-top:4px;">Case no. <b class="mono">'+escapeHtml(h.caseNo||'\u2014')+'</b> \u00b7 Notified CR: <b>'+notifiedCRLabel(h.notifiedCR)+'</b></div></div>'
-    + failedCountBadge(idx+1)
+    + '<div style="color:var(--danger); font-size:14px; margin-top:6px;">Reason: <b>'+escapeHtml(reasonsText(h.reasons))+'</b></div></div>'
+    + failedCountBadge(failedHits.length)
     + '</div>' }));
 
   if(!matches.length && !failedHits.length && !afHits.length){
-    resultEl.innerHTML = '<div class="subtext" style="margin-top:14px;">No order matching "'+escapeHtml(val)+'" found in the last '+ORDER_ARCHIVE_DAYS+' days of records.</div>';
+    resultEl.innerHTML = '<div class="subtext" style="margin-top:14px;">No order matching "'+escapeHtml(val)+'" found in the last '+RETENTION_DAYS+' days.</div>';
     return;
   }
   
@@ -7195,24 +6967,15 @@ async function liveOrderLookup(){
                   return (gap!==null && gap < WRONG_RESCAN_MS) ? ' <i>(corrected in '+Math.round(gap/1000)+'s \u2014 not counted)</i>' : '';
                 })()).join(' \u00b7 ')+'</div>' : ''; })()
       + '</div>';
-    // the time it was delivered (its latest scan) — compared with the time a failed / not-fulfilled report was entered
-    const evTimes = scanEventsOf(found).map(e=>Date.parse(e.at)).filter(t=>!isNaN(t));
-    return { date: found.date, rank:0, ts:(evTimes.length ? Math.max(...evTimes) : NaN), html: html };
+    return { date: found.date, rank:0, html: html };
   });
   // One timeline: manifest cards, failed-order cards and not-fulfilled cards together,
   // most recent at the top and the first transaction at the bottom.
   resultEl.innerHTML = matchItems.concat(failedItems, afItems)
-    .sort((a,b)=> b.date.localeCompare(a.date) || timelineKey(b) - timelineKey(a))
+    .sort((a,b)=> b.date.localeCompare(a.date) || a.rank - b.rank)
     .map(x=>x.html).join('');
 }
 
-// Order-lookup timeline: newest at the top. Within one date, cards are ordered by the actual time — when it was delivered
-// (latest scan) vs when the failed / not-fulfilled report was entered. Older entries saved before times were recorded have
-// no time: they are assumed to have come after the delivery (it is brought back after it goes out).
-function timelineKey(x){
-  if(!isNaN(x.ts)) return x.ts;
-  return x.rank===1 ? 9e15 : x.rank===2 ? 8e15 : -1;
-}
 let statusFilter = '';
 function applyStatusFilterUI(status){
   statusFilter = status;
@@ -7247,7 +7010,6 @@ function failedCountBadge(n){
     + '<div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; margin-top:2px;">time'+(n===1?'':'s')+' failed</div></div>';
 }
 let failedPeriod = 'day';
-let failedReason = ''; // '' = all reasons; otherwise only failed orders with this reason are listed
 function failedRangeDates(anchor, period){
   const [y,m,d] = anchor.split('-').map(Number);
   const iso = t => new Date(t).toISOString().slice(0,10);
@@ -7260,20 +7022,6 @@ function failedRangeDates(anchor, period){
     const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
     return Array.from({length:last}, (_,i)=>iso(Date.UTC(y, m-1, i+1)));
   }
-  if(period==='year'){
-    // Jan 1 up to today (or Dec 31 for a past year), but never earlier than the retention window — reports
-    // older than that have already been removed, so asking Firebase for them would just be wasted calls.
-    const today = todayISO();
-    const earliest = isoDaysAgo(REPORT_KEEP_DAYS-1);
-    const out = [];
-    const end = Date.UTC(y, 11, 31);
-    for(let t=Date.UTC(y,0,1); t<=end; t+=864e5){
-      const ds = iso(t);
-      if(ds > today) break;
-      if(ds >= earliest) out.push(ds);
-    }
-    return out.length ? out : [anchor];
-  }
   return [anchor];
 }
 async function renderFailedSearch(resultsEl){
@@ -7282,8 +7030,7 @@ async function renderFailedSearch(resultsEl){
   const sub = document.getElementById('fSuburb').value.trim().toLowerCase();
   const drv = document.getElementById('fDriver').value.trim().toLowerCase();
   const zn = document.getElementById('fZone').value.trim().toLowerCase();
-  const reports = [];
-  for(let i=0; i<dates.length; i+=60) reports.push(...await Promise.all(dates.slice(i, i+60).map(d=>loadReportDataCached(d)))); // chunked: up to ~90 small reads
+  const reports = await Promise.all(dates.map(d=>loadReportDataCached(d)));
   if(statusFilter!=='failed') return; // the filter changed while loading
   const rows = [];
   dates.forEach((d,i)=>{
@@ -7297,60 +7044,40 @@ async function renderFailedSearch(resultsEl){
     });
   });
   rows.sort((a,b)=> b.returnedOn.localeCompare(a.returnedOn) || a.orderNo.localeCompare(b.orderNo));
-  const periodRows = rows.slice(); // everything in the period, before any reason filter — the reason chips always count these
   // How many times each order has failed — across every retained day, not just this period.
   const [ty,tm,td] = todayISO().split('-').map(Number);
   const allDates = new Set(dates);
   for(let i=0; i<=RETENTION_DAYS; i++) allDates.add(new Date(Date.UTC(ty, tm-1, td-i)).toISOString().slice(0,10));
   const allList = [...allDates];
-  const allReports = [];
-  for(let i=0; i<allList.length; i+=60) allReports.push(...await Promise.all(allList.slice(i, i+60).map(d=>loadReportDataCached(d))));
+  const allReports = await Promise.all(allList.map(d=>loadReportDataCached(d)));
   if(statusFilter!=='failed') return;
-  // Which failure each card is for its order (1st, 2nd, …), counted by the date it was brought back.
-  const failOrdinal = {};
-  const runCount = {};
-  allList.map((d,i)=>({ d, r:allReports[i]||{} })).sort((a,b)=>a.d.localeCompare(b.d)).forEach(x=>{
-    if(x.r.repFailed!=='yes') return;
-    parseUnfulfilled(x.r.repUnfulfilled).forEach(u=>{
-      runCount[u.orderNo] = (runCount[u.orderNo]||0) + 1;
-      failOrdinal[u.orderNo+'|'+x.d] = runCount[u.orderNo];
-    });
+  const failCount = {};
+  allList.forEach((d,i)=>{
+    const r = allReports[i] || {};
+    if(r.repFailed!=='yes') return;
+    parseUnfulfilled(r.repUnfulfilled).forEach(u=>{ failCount[u.orderNo] = (failCount[u.orderNo]||0) + 1; });
   });
   const rangeLabel = failedPeriod==='day' ? formatDDMMYYYY(anchor)
     : failedPeriod==='week' ? formatDDMMYYYY(dates[0])+' \u2013 '+formatDDMMYYYY(dates[6])
-    : failedPeriod==='year' ? anchor.slice(0,4)
     : new Date(Date.UTC(Number(anchor.slice(0,4)), Number(anchor.slice(5,7))-1, 1)).toLocaleDateString([], {month:'long', year:'numeric', timeZone:'UTC'});
   const reasonCounts = {};
-  periodRows.forEach(u=>(u.reasons||[]).forEach(x=>{ reasonCounts[x] = (reasonCounts[x]||0) + 1; }));
-  if(failedReason && !reasonCounts[failedReason]) failedReason = ''; // that reason doesn't occur in this period
-  const listRows = failedReason ? periodRows.filter(u=>(u.reasons||[]).includes(failedReason)) : periodRows;
+  rows.forEach(u=>(u.reasons||[]).forEach(x=>{ reasonCounts[x] = (reasonCounts[x]||0) + 1; }));
   const toggle = '<div class="btn-row" style="margin:0 0 10px;">'
-    + [['day','Day'],['week','Week'],['month','Month'],['year','Year']].map(([k,l])=>'<button type="button" class="btn btn-ghost failed-period-btn'+(failedPeriod===k?' active':'')+'" data-failed-period="'+k+'">'+l+'</button>').join('')
+    + [['day','Day'],['week','Week'],['month','Month']].map(([k,l])=>'<button type="button" class="btn btn-ghost failed-period-btn'+(failedPeriod===k?' active':'')+'" data-failed-period="'+k+'">'+l+'</button>').join('')
     + '</div>';
-  const yearNote = failedPeriod==='year'
-    ? '<div class="subtext" style="margin:0 0 10px;">Reports are kept for '+REPORT_KEEP_DAYS+' days. Days removed before this was introduced (the old 30-day limit) can\u2019t be included.</div>' : '';
-  const summary = '<div style="margin:0 0 10px;"><b style="color:var(--danger); font-size:18px;">'+listRows.length+'</b> failed order'+(listRows.length===1?'':'s')
-    + (failedReason ? ' <span class="subtext" style="margin:0;">\u00b7 '+escapeHtml(failedReason)+'</span>' : '')
-    + ' <span class="subtext" style="margin:0;">\u00b7 '+escapeHtml(rangeLabel)+'</span></div>'
-    + yearNote
-    + (periodRows.length ? '<div style="display:flex; flex-wrap:wrap; gap:6px; margin:0 0 4px;">'
-        + Object.keys(reasonCounts).sort((a,b)=>reasonCounts[b]-reasonCounts[a]).map(k=>{
-            const on = failedReason===k;
-            return '<button type="button" class="badge failed-reason-chip" data-failed-reason="'+escapeHtml(k)+'" aria-pressed="'+(on?'true':'false')+'" style="border:1.5px solid var(--danger); cursor:pointer; font:inherit; font-size:12px; font-weight:700; '+(on ? 'background:var(--danger); color:#fff;' : 'background:var(--danger-soft); color:var(--danger);')+'">'+escapeHtml(k)+' \u00b7 '+reasonCounts[k]+'</button>';
-          }).join('')
-        + (failedReason ? '<button type="button" class="badge failed-reason-chip" data-failed-reason="" style="border:1.5px solid var(--line); cursor:pointer; font:inherit; font-size:12px; font-weight:700; background:var(--surface); color:var(--ink-soft);">\u2715 Show all</button>' : '')
-        + '</div>'
-        + '<div class="subtext" style="margin:0 0 12px; font-size:12px;">Tap a reason to list only those orders.</div>' : '');
+  const summary = '<div style="margin:0 0 10px;"><b style="color:var(--danger); font-size:18px;">'+rows.length+'</b> failed order'+(rows.length===1?'':'s')+' <span class="subtext" style="margin:0;">\u00b7 '+escapeHtml(rangeLabel)+'</span></div>'
+    + (rows.length ? '<div style="display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px;">'
+        + Object.keys(reasonCounts).sort((a,b)=>reasonCounts[b]-reasonCounts[a]).map(k=>'<span class="badge" style="background:var(--danger-soft); color:var(--danger);">'+escapeHtml(k)+' \u00b7 '+reasonCounts[k]+'</span>').join('')+'</div>' : '');
   let body = '';
-  if(!listRows.length){
-    body = '<div class="subtext">No failed orders recorded for this '+failedPeriod+(failedReason ? ' with the reason \u201c'+escapeHtml(failedReason)+'\u201d' : '')+'.</div>';
+  if(!rows.length){
+    body = '<div class="subtext">No failed orders recorded for this '+failedPeriod+'.</div>';
   }else{
     let lastDate = '';
-    body = listRows.map(u=>{
+    body = rows.map(u=>{
       let head = '';
       if(failedPeriod!=='day' && u.returnedOn!==lastDate){
         lastDate = u.returnedOn;
-        const n = listRows.filter(x=>x.returnedOn===u.returnedOn).length;
+        const n = rows.filter(x=>x.returnedOn===u.returnedOn).length;
         head = '<div style="margin:12px 0 6px; font-weight:700;">'+escapeHtml(new Date(u.returnedOn+'T00:00:00Z').toLocaleDateString([], {weekday:'short', timeZone:'UTC'}))+' '+escapeHtml(formatDDMM(u.returnedOn))+' <span class="subtext" style="margin:0; font-weight:400;">\u00b7 '+n+' failed</span></div>';
       }
       return head + '<div style="border:1.5px solid var(--danger); background:var(--danger-soft); border-radius:8px; padding:10px 14px; margin-bottom:8px; color:var(--danger); display:flex; align-items:center; justify-content:space-between; gap:12px;">'
@@ -7361,22 +7088,14 @@ async function renderFailedSearch(resultsEl){
             + (u.driverNo ? 'Driver <b class="mono">'+escapeHtml(u.driverNo)+'</b>' : '')
             + (u.zone ? ' \u00b7 Zone <b class="mono">'+escapeHtml(u.zone)+'</b>' : '')
             + (u.suburb ? ' \u00b7 <b>'+escapeHtml(u.suburb)+'</b>' : '') + '</div>' : '')
-        + '<div style="font-size:14px; margin-top:4px;">Reason: <b>'+escapeHtml(reasonsText(u.reasons))+'</b></div>'
-        + '<div style="font-size:14px; margin-top:2px;">Case no. <b class="mono">'+escapeHtml(u.caseNo||'\u2014')+'</b> \u00b7 Notified CR: <b>'+notifiedCRLabel(u.notifiedCR)+'</b></div></div>'
-        + failedCountBadge(failOrdinal[u.orderNo+'|'+u.returnedOn] || 1) + '</div>';
+        + '<div style="font-size:14px; margin-top:4px;">Reason: <b>'+escapeHtml(reasonsText(u.reasons))+'</b></div></div>'
+        + failedCountBadge(failCount[u.orderNo] || 1) + '</div>';
     }).join('');
   }
   resultsEl.innerHTML = toggle + summary + body;
   resultsEl.dataset.hasResults = '1';
 }
 document.getElementById('searchResults').addEventListener('click', e=>{
-  const chip = e.target.closest('[data-failed-reason]');
-  if(chip){
-    const r = chip.dataset.failedReason;
-    failedReason = (failedReason===r) ? '' : r; // tapping the active reason again clears it
-    runSearch();
-    return;
-  }
   const b = e.target.closest('[data-failed-period]');
   if(!b) return;
   failedPeriod = b.dataset.failedPeriod;
@@ -7519,11 +7238,9 @@ function parseUnfulfilled(v){
   try{
     const l = JSON.parse(v||'[]');
     return Array.isArray(l) ? l.filter(x=>x && x.orderNo).map(x=>({ orderNo:String(x.orderNo), reasons:(x.reasons||[]).filter(r=>FULFIL_REASONS.includes(r)),
-      wentOut:x.wentOut||'', driverNo:x.driverNo||'', zone:x.zone||'', suburb:x.suburb||'',
-      caseNo:String(x.caseNo||''), notifiedCR:(x.notifiedCR==='yes'||x.notifiedCR==='no') ? x.notifiedCR : '', at:x.at||'' })) : [];
+      wentOut:x.wentOut||'', driverNo:x.driverNo||'', zone:x.zone||'', suburb:x.suburb||'' })) : [];
   }catch(e){ return []; }
 }
-function notifiedCRLabel(v){ return v==='yes' ? 'Yes' : v==='no' ? 'No' : '\u2014'; }
 function reasonsText(list){ return (list && list.length) ? list.join(', ') : '\u2014'; }
 (function buildReasonsPanel(){
   document.getElementById('repReasonsPanel').innerHTML = FULFIL_REASONS.map(r=>
@@ -7542,14 +7259,12 @@ function ufResetStep(){
   document.getElementById('repUfStep2').style.display = 'none';
   document.querySelectorAll('#repReasonsPanel input[type=checkbox]').forEach(cb=>{ cb.checked = false; });
   document.getElementById('repReasonsDd').open = false;
-  document.getElementById('repUfCaseNo').value = '';
-  document.getElementById('repUfNotified').value = '';
   ufSyncSummary();
 }
 function renderUfList(){
   const list = parseUnfulfilled(document.getElementById('repUnfulfilled').value);
   document.getElementById('repUfList').innerHTML = list.length
-    ? '<div class="uf-list">'+list.map((u,i)=>'<div class="uf-item"><div><b class="mono">'+escapeHtml(u.orderNo)+'</b><div class="subtext" style="margin:2px 0 0;">'+escapeHtml(reasonsText(u.reasons))+'</div><div class="subtext" style="margin:2px 0 0;">Case no. <b class="mono">'+escapeHtml(u.caseNo||'\u2014')+'</b> \u00b7 Notified CR: <b>'+notifiedCRLabel(u.notifiedCR)+'</b></div></div>'
+    ? '<div class="uf-list">'+list.map((u,i)=>'<div class="uf-item"><div><b class="mono">'+escapeHtml(u.orderNo)+'</b><div class="subtext" style="margin:2px 0 0;">'+escapeHtml(reasonsText(u.reasons))+'</div></div>'
         + '<div class="uf-actions"><button type="button" class="uf-edit" data-uf-edit="'+i+'" title="Edit" aria-label="Edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button><button type="button" class="zone-assign-delete" data-uf-del="'+i+'" title="Remove" aria-label="Remove">\u2715</button></div></div>').join('')+'</div>'
     : '';
 }
@@ -7569,7 +7284,7 @@ function parseAfOrders(v){
   try{
     const l = JSON.parse(v||'[]');
     return Array.isArray(l) ? l.filter(x=>x && x.orderNo).map(x=>({ orderNo:String(x.orderNo), reasons:(x.reasons||[]).filter(r=>AF_REASONS.includes(r)),
-      other:x.other||'', driverNo:x.driverNo||'', zone:x.zone||'', suburb:x.suburb||'', at:x.at||'' })) : [];
+      other:x.other||'', driverNo:x.driverNo||'', zone:x.zone||'', suburb:x.suburb||'' })) : [];
   }catch(e){ return []; }
 }
 function afReasonsLabel(reasons, other){
@@ -7653,7 +7368,6 @@ function afAdd(){
   if(reasons.includes('Other') && !other){ msg.style.color = 'var(--danger)'; msg.textContent = 'Please specify the "Other" reason.'; return false; }
   const list = parseAfOrders(document.getElementById('repAfOrders').value);
   const entry = Object.assign({ orderNo: afPendingOrder, reasons, other: reasons.includes('Other') ? other : '' }, afPendingInfo || {});
-  if(!entry.at) entry.at = new Date().toISOString();
   if(afEditIdx >= 0 && afEditIdx < list.length) list[afEditIdx] = entry; else list.push(entry);
   document.getElementById('repAfOrders').value = JSON.stringify(list);
   document.getElementById('repAfOrderNo').value = '';
@@ -7682,7 +7396,7 @@ function afStartEdit(i){
   if(!u) return;
   afResetStep();
   afEditIdx = i; afPendingOrder = u.orderNo;
-  afPendingInfo = { driverNo:u.driverNo, zone:u.zone, suburb:u.suburb, at:u.at };
+  afPendingInfo = { driverNo:u.driverNo, zone:u.zone, suburb:u.suburb };
   document.getElementById('repAfOrderNo').value = u.orderNo;
   document.getElementById('repAfMsg').textContent = '';
   document.getElementById('repAfOrderInfo').innerHTML = 'Editing order <b class="mono">'+escapeHtml(u.orderNo)+'</b>'
@@ -7743,8 +7457,7 @@ async function ufNext(){
               : ' \u00b7 not found in the last few days\u2019 manifests (it will still be recorded)')
     + ' \u2014 why did it fail?';
   document.getElementById('repUfStep2').style.display = 'block';
-  document.getElementById('repReasonsDd').open = false;
-  document.getElementById('repUfCaseNo').focus(); // case no. is asked first, then the reasons
+  document.getElementById('repReasonsDd').open = true;
 }
 document.getElementById('repUfNextBtn').addEventListener('click', ufNext);
 document.getElementById('repUfOrderNo').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); ufNext(); } });
@@ -7755,13 +7468,9 @@ function ufAdd(){
   const msg = document.getElementById('repUfMsg');
   const reasons = ufTicked();
   if(!ufPendingOrder){ msg.textContent = 'Enter the order no. and press Next first.'; return false; }
-  const caseNo = document.getElementById('repUfCaseNo').value.trim();
-  const notifiedCR = document.getElementById('repUfNotified').value;
   if(!reasons.length){ msg.style.color = 'var(--danger)'; msg.textContent = 'Tick at least one reason.'; return false; }
-  if(!notifiedCR){ msg.style.color = 'var(--danger)'; msg.textContent = 'Answer \u201cNotified CR?\u201d \u2014 Yes or No.'; return false; }
   const list = parseUnfulfilled(document.getElementById('repUnfulfilled').value);
-  const entry = Object.assign({ orderNo: ufPendingOrder, reasons, caseNo, notifiedCR }, ufPendingInfo || {});
-  if(!entry.at) entry.at = new Date().toISOString(); // when it was reported — used to order the order-lookup timeline
+  const entry = Object.assign({ orderNo: ufPendingOrder, reasons }, ufPendingInfo || {});
   if(ufEditIdx >= 0 && ufEditIdx < list.length) list[ufEditIdx] = entry; else list.push(entry);
   document.getElementById('repUnfulfilled').value = JSON.stringify(list);
   document.getElementById('repUfOrderNo').value = '';
@@ -7792,14 +7501,12 @@ function ufStartEdit(i){
   if(!u) return;
   ufResetStep();
   ufEditIdx = i; ufPendingOrder = u.orderNo;
-  ufPendingInfo = { wentOut:u.wentOut, driverNo:u.driverNo, zone:u.zone, suburb:u.suburb, at:u.at };
+  ufPendingInfo = { wentOut:u.wentOut, driverNo:u.driverNo, zone:u.zone, suburb:u.suburb };
   document.getElementById('repUfOrderNo').value = u.orderNo;
   document.getElementById('repUfMsg').textContent = '';
   document.getElementById('repUfOrderInfo').innerHTML = 'Editing order <b class="mono">'+escapeHtml(u.orderNo)+'</b>'
     + (u.wentOut ? ' \u00b7 went out '+formatDDMM(u.wentOut) : '') + (u.driverNo ? ' \u00b7 Driver '+escapeHtml(u.driverNo) : '') + (u.suburb ? ' \u00b7 '+escapeHtml(u.suburb) : '');
   document.querySelectorAll('#repReasonsPanel input[type=checkbox]').forEach(cb=>{ cb.checked = u.reasons.includes(cb.value); });
-  document.getElementById('repUfCaseNo').value = u.caseNo || '';
-  document.getElementById('repUfNotified').value = u.notifiedCR || '';
   ufSyncSummary();
   document.getElementById('repUfAddBtn').textContent = 'Update order';
   document.getElementById('repUfStep2').style.display = 'block';
@@ -7988,7 +7695,7 @@ async function computeReportData(date){
     failedRecords: records.filter(r=>isReportFailed(r, date)),
     externalReturns,
     unfulfilled: manual.repFailed==='yes'
-      ? parseUnfulfilled(manual.repUnfulfilled).map(u=>({ orderNo:u.orderNo, wentOut:u.wentOut, driverNo:u.driverNo, zone:u.zone, suburb:u.suburb, reasons:u.reasons, caseNo:u.caseNo, notifiedCR:u.notifiedCR, at:u.at }))
+      ? parseUnfulfilled(manual.repUnfulfilled).map(u=>({ orderNo:u.orderNo, wentOut:u.wentOut, driverNo:u.driverNo, zone:u.zone, suburb:u.suburb, reasons:u.reasons }))
       : []
   };
 }
@@ -8046,8 +7753,8 @@ function buildReportHtml(date, rd){
     + '<table class="zqr-table"><thead><tr><th>Order No.</th><th>Driver No.</th><th>Zone</th><th>Suburb</th></tr></thead><tbody>'+failedRows+'</tbody></table>'
 
     + (m.repFailed==='yes' ? '<div class="zqr-section-label">FAILED ORDERS \u2014 REASONS</div>'
-        + '<table class="zqr-table"><thead><tr><th>Order No.</th><th>Went out</th><th>Driver No.</th><th>Zone</th><th>Suburb</th><th>Case No.</th><th>Reason</th><th>Notified CR?</th></tr></thead><tbody>'
-        + (rd.unfulfilled.length ? rd.unfulfilled.map(u=>'<tr><td class="mono">'+escapeHtml(u.orderNo)+'</td><td>'+escapeHtml(u.wentOut ? formatDDMM(u.wentOut) : '')+'</td><td>'+escapeHtml(u.driverNo)+'</td><td>'+escapeHtml(u.zone)+'</td><td>'+escapeHtml(u.suburb)+'</td><td class="mono">'+escapeHtml(u.caseNo||'')+'</td><td>'+escapeHtml(reasonsText(u.reasons))+'</td><td>'+notifiedCRLabel(u.notifiedCR)+'</td></tr>').join('') : '<tr><td colspan="8" style="text-align:center;color:#666;">No orders entered</td></tr>')
+        + '<table class="zqr-table"><thead><tr><th>Order No.</th><th>Went out</th><th>Driver No.</th><th>Zone</th><th>Suburb</th><th>Reason</th></tr></thead><tbody>'
+        + (rd.unfulfilled.length ? rd.unfulfilled.map(u=>'<tr><td class="mono">'+escapeHtml(u.orderNo)+'</td><td>'+escapeHtml(u.wentOut ? formatDDMM(u.wentOut) : '')+'</td><td>'+escapeHtml(u.driverNo)+'</td><td>'+escapeHtml(u.zone)+'</td><td>'+escapeHtml(u.suburb)+'</td><td>'+escapeHtml(reasonsText(u.reasons))+'</td></tr>').join('') : '<tr><td colspan="6" style="text-align:center;color:#666;">No orders entered</td></tr>')
         + '</tbody></table>' : '')
 
     + '<div class="zqr-section-label">EXTERNAL RETURNS ASSIGNED</div>'
@@ -8179,8 +7886,8 @@ async function drawReportPdf(doc, date, rd){
 
   if(m.repFailed==='yes'){
     sectionLabel('FAILED ORDERS \u2014 REASONS');
-    dataTable(['Order No.','Went out','Driver No.','Zone','Suburb','Case No.','Reason','Notified CR?'],
-      rd.unfulfilled.length ? rd.unfulfilled.map(u=>[u.orderNo, u.wentOut ? formatDDMM(u.wentOut) : '', u.driverNo, u.zone, u.suburb, u.caseNo||'', reasonsText(u.reasons), notifiedCRLabel(u.notifiedCR)]) : [['No orders entered','','','','','','','']]);
+    dataTable(['Order No.','Went out','Driver No.','Zone','Suburb','Reason'],
+      rd.unfulfilled.length ? rd.unfulfilled.map(u=>[u.orderNo, u.wentOut ? formatDDMM(u.wentOut) : '', u.driverNo, u.zone, u.suburb, reasonsText(u.reasons)]) : [['No orders entered','','','','','']]);
   }
 
   sectionLabel('EXTERNAL RETURNS ASSIGNED');
