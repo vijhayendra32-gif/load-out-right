@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-<title>Goods Outflow — Load-Out Control (4.00.0b)</title>
+<title>Goods Outflow — Load-Out Control (4.01.0b)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -521,7 +521,7 @@
     <span class="tagline">Smart Load-Out. Simplified.</span>
   </div>
   <div style="display:flex; align-items:center; gap:12px;">
-    <span class="version-tag" id="versionTagRight">4.00.0b</span>
+    <span class="version-tag" id="versionTagRight">4.01.0b</span>
     <div style="display:flex; align-items:center; gap:9px;">
       <span class="store-label" id="storeLabel"></span>
       <span class="today mono" id="todayLabel"></span>
@@ -1321,6 +1321,118 @@ try{
     fbReady = true;
   }
 }catch(e){ console.error('Firebase init failed', e); }
+
+/* ---- Connection health + scan diagnostics ----
+   A failed database read used to look exactly like "order not in the upload" (the read error was swallowed and treated as
+   "nothing there"), so a brief drop in the connection — e.g. right after the RDT wakes from sleep — showed ORDER NOT FOUND
+   and the next scan worked. Order lookups now tell the two apart, retry, and record how long each took. */
+let fbConnected = null, fbConnectedSince = Date.now(), fbDropCount = 0;
+try{
+  if(fbReady) fbDatabase.ref('.info/connected').on('value', snap=>{
+    const c = snap.val() === true;
+    if(fbConnected === true && !c) fbDropCount++;
+    fbConnected = c; fbConnectedSince = Date.now();
+  });
+}catch(e){}
+const DIAG_KEY = 'diag:lookups';
+let diagLog = [];
+document.addEventListener('DOMContentLoaded', async ()=>{ try{ const raw = await localGet(DIAG_KEY); if(raw) diagLog = (JSON.parse(raw) || []).concat(diagLog); }catch(e){} });
+function diagRecord(entry){
+  diagLog.push(Object.assign({ t: Date.now(), conn: fbConnected }, entry));
+  if(diagLog.length > 150) diagLog = diagLog.slice(-150);
+  localSet(DIAG_KEY, JSON.stringify(diagLog));
+}
+async function storeGetStrict(key){ // like storeGet, but a failed read throws instead of looking like "no data"
+  if(!fbReady) return localGet(key);
+  const snap = await fbDatabase.ref(fbSafeKey(key)).get();
+  return snap.exists() ? snap.val() : null;
+}
+const scanDayCache = {}; // last good copy of each day read by a scan — only a fallback if the database can't be reached
+async function loadDayReliable(date){
+  const t0 = performance.now();
+  let lastErr = null, tries = 0;
+  for(let attempt=0; attempt<3; attempt++){
+    tries++;
+    try{
+      if(fbReady && fbConnected === false){ // not connected right now — give the connection a moment to come back
+        const until = Date.now() + (attempt===0 ? 2500 : 1500);
+        while(fbConnected === false && Date.now() < until) await new Promise(r=>setTimeout(r, 150));
+      }
+      const raw = await Promise.race([
+        storeGetStrict(storeKey('day:'+date)),
+        new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')), 8000))
+      ]);
+      let day = null;
+      if(raw){
+        day = JSON.parse(raw);
+        ['records','externalReturns','preloadOrders'].forEach(key=>{
+          if(Array.isArray(day[key])) day[key].forEach(r=>{ if(r && typeof r.suburb==='string') r.suburb = r.suburb.toUpperCase(); });
+        });
+      }
+      scanDayCache[date] = { day, at: Date.now() };
+      return { day, ok:true, tries, ms: Math.round(performance.now()-t0) };
+    }catch(e){
+      lastErr = e;
+      await new Promise(r=>setTimeout(r, 400*(attempt+1)));
+    }
+  }
+  const cached = scanDayCache[date];
+  return { day: cached ? cached.day : null, ok:false, stale: !!cached, tries, ms: Math.round(performance.now()-t0), err: String(lastErr && lastErr.message || lastErr) };
+}
+
+/* Hidden checker: tap the version number in the header 5 times. */
+function showDiagPanel(){
+  let ov = document.getElementById('diagOverlay');
+  if(ov) ov.remove();
+  ov = document.createElement('div');
+  ov.id = 'diagOverlay';
+  ov.style.cssText = 'position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:14px;';
+  const box = document.createElement('div');
+  box.style.cssText = 'background:var(--card,#fff); color:var(--ink,#111); border-radius:14px; max-width:520px; width:100%; max-height:88vh; overflow:auto; padding:16px; font-size:14px;';
+  ov.appendChild(box);
+  document.body.appendChild(ov);
+  ov.addEventListener('click', e=>{ if(e.target===ov) ov.remove(); });
+  const pct = (arr,p)=>{ if(!arr.length) return '—'; const a=[...arr].sort((x,y)=>x-y); return Math.round(a[Math.min(a.length-1, Math.floor(a.length*p))])+' ms'; };
+  const render = (testRows)=>{
+    const L = diagLog.slice(-40);
+    const ms = diagLog.filter(x=>x.ms!=null).map(x=>x.ms);
+    const nf = diagLog.filter(x=>x.result==='notfound').length, de = diagLog.filter(x=>x.result==='dberror').length, retried = diagLog.filter(x=>x.tries>1).length;
+    const connTxt = !fbReady ? 'Offline mode (no database)' : fbConnected===true ? 'Connected' : fbConnected===false ? 'NOT connected' : 'Connecting…';
+    box.innerHTML = '<div style="display:flex; justify-content:space-between; align-items:center;"><b style="font-size:16px;">Connection &amp; scan check</b><button id="diagClose" class="secondary">Close</button></div>'
+      + '<div class="subtext" style="margin:8px 0;">Database: <b>'+connTxt+'</b> · dropped '+fbDropCount+'× since this page opened</div>'
+      + '<button id="diagRun" style="margin:4px 0 8px;">Run 10-read test</button> <button id="diagClear" class="secondary">Clear history</button>'
+      + (testRows ? '<div class="mono" style="font-size:12px; margin:6px 0;">'+testRows+'</div>' : '')
+      + '<div style="margin-top:8px;"><b>Order lookups recorded</b> ('+diagLog.length+'): median '+pct(ms,.5)+' · slowest 10% '+pct(ms,.9)+' · retried '+retried+' · not found '+nf+' · <span style="color:var(--danger);">database errors '+de+'</span></div>'
+      + '<div class="mono" style="font-size:12px; margin-top:6px; line-height:1.5;">'
+      + (L.length ? L.slice().reverse().map(x=>new Date(x.t).toLocaleTimeString()+' · '+(x.order||'')+' · '+x.result+' · '+x.ms+'ms · tries '+x.tries+(x.conn===false?' · OFFLINE':'')).join('<br>') : 'No scans recorded yet — scan some orders, then open this again.')
+      + '</div>';
+    box.querySelector('#diagClose').onclick = ()=>ov.remove();
+    box.querySelector('#diagClear').onclick = ()=>{ diagLog = []; localSet(DIAG_KEY, '[]'); render(''); };
+    box.querySelector('#diagRun').onclick = async ()=>{
+      const rows = [];
+      for(let i=1;i<=10;i++){
+        const t0 = performance.now(); let r;
+        try{ const raw = await Promise.race([storeGetStrict(storeKey('day:'+todayISO())), new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),8000))]); r = 'ok '+(raw ? Math.round(String(raw).length/1024)+' KB' : 'no data'); }
+        catch(e){ r = 'FAILED ('+(e && e.message || e)+')'; }
+        rows.push('#'+i+' · '+Math.round(performance.now()-t0)+' ms · '+r);
+        render(rows.join('<br>')+(i<10?'<br>running…':'<br>done'));
+        await new Promise(r=>setTimeout(r, 300));
+      }
+    };
+  };
+  render('');
+}
+(function(){
+  let taps = [];
+  document.addEventListener('DOMContentLoaded', ()=>{
+    const v = document.getElementById('versionTagRight');
+    if(!v) return;
+    v.addEventListener('click', ()=>{
+      const now = Date.now(); taps = taps.filter(t=>now-t<2500); taps.push(now);
+      if(taps.length>=5){ taps = []; showDiagPanel(); }
+    });
+  });
+})();
 
 function fbSafeKey(key){
   // Realtime Database path segments can't contain . # $ [ ]
@@ -6818,11 +6930,26 @@ async function handleOrderScan(raw){
     await handlePreloadOrderScanUnified(raw);
     return;
   }
+  // Scanners can add control characters or a barcode-type prefix (e.g. "]C1") in front of the number — strip those first.
+  raw = String(raw||'').replace(/[\u0000-\u001f\u007f\u200b-\u200d\ufeff]/g,'').trim().replace(/^\][A-Za-z][0-9A-Za-z]/,'');
   const parsed = parseOrderCode(raw);
   const lookupCode = extractOrderNoFromScan(parsed.orderNo);
   let date = parsed.date || document.getElementById('formsDate').value || todayISO();
-  let day = await loadDay(date);
+  const lk = await loadDayReliable(date);
+  let day = lk.day;
   let matches = day ? day.records.filter(r=>r.orderNo===lookupCode) : [];
+  diagRecord({ order: lookupCode, ms: lk.ms, tries: lk.tries, result: (matches.length ? 'found' : (!lk.ok ? 'dberror' : 'notfound')) });
+  if(!lk.ok && !matches.length){
+    // The database could not be reached — this is NOT "order not in the upload". Say so, so the scan is simply repeated.
+    toast('Cannot reach the database \u2014 scan again');
+    beep(220,400,'alert');
+    const stageA = document.getElementById('stageA');
+    stageA.style.display = 'block';
+    stageA.innerHTML = '<div style="text-align:left;">'
+      + '<div class="scan-result-big" style="color:var(--danger);">CONNECTION PROBLEM</div>'
+      + '<div class="subtext" style="margin-bottom:0;">Order <b class="mono">'+escapeHtml(lookupCode)+'</b> could not be checked because the app lost its connection. This is <b>not</b> a missing order \u2014 wait a moment and scan it again.</div></div>';
+    return;
+  }
 
   if(matches.length > 1){
     renderOrderDisambiguation(date, lookupCode, matches);
