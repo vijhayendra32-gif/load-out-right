@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-<title>Goods Outflow — Load-Out Control (4.01.0b)</title>
+<title>Goods Outflow — Load-Out Control (4.04.0b)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -276,6 +276,15 @@
   .zd-chip{ font-family:'Barlow Semi Condensed',sans-serif; font-weight:800; font-size:26px; padding:6px 16px; border-radius:8px; line-height:1.15; }
   .zd-chip.zone{ background:var(--accent); color:#fff; }
   .zd-chip.driver{ background:var(--success); color:#fff; }
+  .seq-bay-wrap{ margin-top:12px; }
+  .seq-bay-title{ text-align:center; font-family:'Barlow Semi Condensed',sans-serif; font-weight:800; font-size:20px; letter-spacing:.3em; color:var(--ink-soft); margin-bottom:4px; }
+  .seq-bay-note{ text-align:center; font-size:12px; color:var(--ink-soft); margin-top:6px; }
+  .seq-bay-row{ display:flex; gap:8px; }
+  .seq-bay{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:10px 4px; border-radius:10px;
+            border:2px dashed var(--line); color:var(--ink-soft); background:transparent; opacity:.55; }
+  .seq-bay .seq-bay-no{ font-family:'Barlow Semi Condensed',sans-serif; font-weight:800; font-size:34px; line-height:1.05; }
+  .seq-bay.on{ border:2px solid #E8A200; background:#FFC21A; color:#1a1a1a; opacity:1; box-shadow:0 2px 10px rgba(232,162,0,.45); transform:scale(1.04); }
+  .seq-bay.on .seq-bay-no{ font-size:44px; }
   .scan-flash-prompt{
     font-family:'Barlow Semi Condensed',sans-serif; font-weight:800; font-size:22px;
     color:var(--danger); text-transform:uppercase; letter-spacing:0.03em; text-align:center;
@@ -521,7 +530,7 @@
     <span class="tagline">Smart Load-Out. Simplified.</span>
   </div>
   <div style="display:flex; align-items:center; gap:12px;">
-    <span class="version-tag" id="versionTagRight">4.01.0b</span>
+    <span class="version-tag" id="versionTagRight">4.04.0b</span>
     <div style="display:flex; align-items:center; gap:9px;">
       <span class="store-label" id="storeLabel"></span>
       <span class="today mono" id="todayLabel"></span>
@@ -2395,7 +2404,8 @@ const HEADER_ALIASES = {
   suburb: ['suburb','location','suburblocation','deliverysuburb','consigneecity'],
   items: ['item','items','itemno','itemnos','itemnumber','itemnum','noofitems','numitems','numberofitems','itemcount','noofboxes','noboxes','numboxes','numberofboxes','boxes','qty','quantity','boxcount','totalquantity','totalqty'],
   weight: ['weight','weightkg','weightno','totalweight','grossweight','wt','kg'],
-  details: ['details','detail','notes','note','description']
+  details: ['details','detail','notes','note','description'],
+  seq: ['plannedsequence','plannedseq','plannedsequenceno','plannedsequencenumber','plannedseqno','sequence','sequenceno','sequencenumber','seq','seqno','stopsequence']
 };
 function detectColumns(headerRow){
   const map = {};
@@ -4439,6 +4449,7 @@ document.getElementById('processBtn').addEventListener('click', async ()=>{
         suburb: String(r[cols.suburb]||'').trim().toUpperCase(),
         items: Number(r[cols.items])||0,
         weight: cols.weight!==undefined ? (Number(r[cols.weight])||0) : 0,
+        seq: cols.seq!==undefined ? parsePlannedSeq(r[cols.seq]) : null, // Planned Sequence — drives the Bay 1/2/3 guide on the Scan page
         details,
         isNetley: /fullserve/i.test(details),
         status: 'pending',
@@ -4533,6 +4544,8 @@ document.getElementById('processBtn').addEventListener('click', async ()=>{
 
     statusEl.innerHTML = '<span style="color:var(--success); font-weight:700;">Saved '+records.length+' orders for '+date+'.</span>'
       + (integratedFromPreload ? ' <span style="color:#7B3FE4; font-weight:600;">'+integratedFromPreload+' order(s) integrated from preload data.</span>' : '')
+      + (cols.seq===undefined ? ' <span style="color:var(--warning); font-weight:600;">No Planned Sequence column found, so the Bay 1/2/3 guide will not show.</span>'
+         : ' <span style="font-weight:600;">Planned Sequence read for '+records.filter(r=>r.seq!==null).length+' order(s).</span>')
       + (withinRetention ? '' : ' <span style="color:var(--warning); font-weight:600;">Note: this date is older than the '+RETENTION_DAYS+'-day retention window and will be removed on next cleanup.</span>');
     document.getElementById('clearDateStatus').innerHTML = '';
     document.getElementById('uploadPreviewCard').style.display = 'block';
@@ -4562,17 +4575,26 @@ const ZONE_OPTIONS = ['1','2','3','4','5','6','7','A','B','C','D','E1','E2','E3'
 const VEHICLE_TYPE_HISTORY_START = '2026-09-25';
 
 async function buildVehicleTypeHistoryMap(beforeDate){
-  const vFrom = isoDaysAgo(DIRECT_LOOKUP_DAYS-1); // each driver's most recent type — the last 30 days is plenty
-  const dates = (await loadDatesIndex()).filter(d => d >= VEHICLE_TYPE_HISTORY_START && d >= vFrom && d < beforeDate).sort();
-  const map = {};
-  // Oldest first, so each later date's assignment overwrites earlier ones —
-  // the map ends up holding each driver's MOST RECENT prior vehicle type.
-  for(const d of dates){
-    const day = await loadDay(d);
-    if(!day) continue;
-    (day.records||[]).forEach(r=>{ if(r.vehicleType) map[r.driverNo] = r.vehicleType; });
-  }
-  return map;
+  // Each driver's most recent known vehicle type. First choice: the 30 days BEFORE the date being uploaded (measured from
+  // that date, so an upload for a past date still finds its own history). Fallback for drivers not seen then: their most
+  // recent type in the last 30 days overall — this is what lets a test upload to an old date pick up the current vans/trucks.
+  const idx = (await loadDatesIndex()).filter(d => d >= VEHICLE_TYPE_HISTORY_START && d !== beforeDate);
+  const near = idx.filter(d => d < beforeDate && d >= dateMinusDays(beforeDate, 30)).sort();
+  const recentFrom = isoDaysAgo(DIRECT_LOOKUP_DAYS-1);
+  const recent = idx.filter(d => d >= recentFrom && !near.includes(d)).sort();
+  const collect = async (dates)=>{
+    const map = {};
+    // Oldest first, so each later date's assignment overwrites earlier ones.
+    for(const d of dates){
+      const day = await loadDay(d);
+      if(!day) continue;
+      (day.records||[]).forEach(r=>{ if(r.vehicleType) map[r.driverNo] = r.vehicleType; });
+    }
+    return map;
+  };
+  const primary = await collect(near);
+  const fallback = await collect(recent);
+  return Object.assign({}, fallback, primary); // the history before the upload date wins when both know the driver
 }
 
 function getAssignableDriverList(day){
@@ -5065,9 +5087,10 @@ const PL_ZONES = ['PL1','PL2','PL3','PL4'];
 const PRELOAD_LOOKBACK_DAYS = 3;
 
 function dateMinusDays(dateStr, n){
-  const d = new Date(dateStr+'T00:00:00');
-  d.setDate(d.getDate() - n);
-  return d.toISOString().slice(0,10);
+  // Pure calendar arithmetic in UTC — building the date at local midnight and reading it back as UTC shifts it by a day
+  // in time zones ahead of UTC (e.g. Adelaide).
+  const [y,m,d] = String(dateStr).split('-').map(Number);
+  return new Date(Date.UTC(y, m-1, d - n)).toISOString().slice(0,10);
 }
 
 async function loadPreloadOrders(date){
@@ -6863,12 +6886,44 @@ function scanSaved(ok){
   toast('Scan NOT saved \u2014 check your connection and scan again.');
   beep(220,400,'alert');
 }
+/* ---- Planned Sequence → Bay 1 / 2 / 3 guide (Zone A trial) ----
+   The manifest's Planned Sequence says the order a driver's parcels go into the vehicle. Each zone is split into 3 bays, so a
+   driver's orders (ranked by Planned Sequence) are divided into three equal parts: the first third is Bay 1, the next Bay 2,
+   the last Bay 3 — e.g. 15 orders: 1-5 = Bay 1, 6-10 = Bay 2, 11-15 = Bay 3. Ranking (not the raw number) is used so gaps in the
+   sequence numbers don't matter. Switched on only for the zones listed here while it is being tested. */
+const SEQ_BAY_ZONES = ['A'];
+function parsePlannedSeq(v){
+  if(v===null || v===undefined || v==='') return null;
+  const n = Number(String(v).replace(/[^\d.\-]/g,''));
+  return (isFinite(n) && String(v).trim()!=='' && /\d/.test(String(v))) ? n : null;
+}
+function seqBayInfo(day, rec){
+  if(!day || !Array.isArray(day.records) || !rec || rec.seq===null || rec.seq===undefined) return null;
+  const zone = String(rec.zone||'').trim().toUpperCase();
+  if(!SEQ_BAY_ZONES.includes(zone)) return null;
+  const peers = day.records.filter(r=>String(r.zone||'').trim().toUpperCase()===zone && r.driverNo===rec.driverNo
+                                       && r.seq!==null && r.seq!==undefined && !isPreload(r));
+  peers.sort((a,b)=> (a.seq-b.seq) || String(a.orderNo).localeCompare(String(b.orderNo)));
+  const idx = peers.findIndex(r=>r.id===rec.id);
+  if(idx<0) return null;
+  const n = peers.length, rank = idx+1;
+  return { bay: Math.min(3, Math.floor((rank-1)*3/n)+1), rank, n, seq: rec.seq };
+}
+function seqBayHtml(info){
+  if(!info) return '';
+  const boxes = [1,2,3].map(b=>'<div class="seq-bay'+(b===info.bay?' on':'')+'"><span class="seq-bay-no">'+b+'</span></div>').join('');
+  return '<div class="seq-bay-wrap"><div class="seq-bay-title">BAY</div>'
+    + '<div class="seq-bay-row">'+boxes+'</div>'
+    + '<div class="seq-bay-note">Planned sequence '+escapeHtml(String(info.seq))+' · order '+info.rank+' of '+info.n+'</div></div>';
+}
+
 function commitOrderScanMatch(date, rec){
   // Found in today's own upload — proceed normally. No rebook question here,
   // even if this same order number happens to have been delivered before;
   // today's upload already settles what should happen with it today.
   currentScanOrder = { date, orderNo: rec.orderNo, zone: rec.zone, driverNo: rec.driverNo,
-                        category: rec.category, suburb: rec.suburb, items: rec.items, recId: rec.id };
+                        category: rec.category, suburb: rec.suburb, items: rec.items, recId: rec.id,
+                        seqInfo: seqBayInfo((scanDayCache[date]||{}).day, rec) };
   renderScanStages();
   const recId = rec.id;
   if(rec.status==='pending'){
@@ -7308,6 +7363,7 @@ function renderScanStages(){
     +   '<span class="zd-chip driver">Driver '+escapeHtml(currentScanOrder.driverNo)+'</span>'
     + '</div>'
     + '<div class="subtext" style="margin-bottom:0;">'+escapeHtml(currentScanOrder.suburb)+' · '+currentScanOrder.items+' items</div>'
+    + seqBayHtml(currentScanOrder.seqInfo)
     + '</div>';
   stageBWrap.innerHTML = renderStageB(null);
   setupZqrInput();
