@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-<title>Goods Outflow — Load-Out Control (4.04.0b)</title>
+<title>Goods Outflow — Load-Out Control (4.07.0b)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -276,15 +276,18 @@
   .zd-chip{ font-family:'Barlow Semi Condensed',sans-serif; font-weight:800; font-size:26px; padding:6px 16px; border-radius:8px; line-height:1.15; }
   .zd-chip.zone{ background:var(--accent); color:#fff; }
   .zd-chip.driver{ background:var(--success); color:#fff; }
-  .seq-bay-wrap{ margin-top:12px; }
-  .seq-bay-title{ text-align:center; font-family:'Barlow Semi Condensed',sans-serif; font-weight:800; font-size:20px; letter-spacing:.3em; color:var(--ink-soft); margin-bottom:4px; }
-  .seq-bay-note{ text-align:center; font-size:12px; color:var(--ink-soft); margin-top:6px; }
-  .seq-bay-row{ display:flex; gap:8px; }
-  .seq-bay{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:10px 4px; border-radius:10px;
-            border:2px dashed var(--line); color:var(--ink-soft); background:transparent; opacity:.55; }
-  .seq-bay .seq-bay-no{ font-family:'Barlow Semi Condensed',sans-serif; font-weight:800; font-size:34px; line-height:1.05; }
-  .seq-bay.on{ border:2px solid #E8A200; background:#FFC21A; color:#1a1a1a; opacity:1; box-shadow:0 2px 10px rgba(232,162,0,.45); transform:scale(1.04); }
-  .seq-bay.on .seq-bay-no{ font-size:44px; }
+  .scan-zone-driver{ align-items:flex-start; }
+  .zone-col{ display:inline-flex; flex-direction:column; align-items:stretch; }
+  .zd-chip.big{ font-size:30px; padding:8px 20px; line-height:1.15; text-align:center; } /* Zone and Driver chips on the scan screen: same size */
+  /* The Bay boxes sit right under the Zone chip and never get wider than it: width:0 + min-width:100% stops them from stretching the column. */
+  .seq-bay-wrap{ margin-top:6px; width:0; min-width:100%; }
+  .seq-bay-title{ text-align:center; font-family:'Barlow Semi Condensed',sans-serif; font-weight:800; font-size:13px; letter-spacing:.35em; padding-left:.35em; color:var(--ink-soft); line-height:1; margin-bottom:3px; }
+  .seq-bay-row{ display:flex; gap:5px; }
+  .seq-bay{ flex:1 1 0; min-width:0; display:flex; align-items:center; justify-content:center; padding:5px 0; border-radius:8px;
+            border:2px dashed var(--line); color:var(--ink-soft); background:transparent; opacity:.55; box-sizing:border-box; }
+  .seq-bay .seq-bay-no{ font-family:'Barlow Semi Condensed',sans-serif; font-weight:800; font-size:26px; line-height:1.05; }
+  .seq-bay.on{ border:2px solid #E8A200; background:#FFC21A; color:#1a1a1a; opacity:1; box-shadow:0 1px 6px rgba(232,162,0,.5); }
+  .seq-bay.on .seq-bay-no{ font-size:30px; }
   .scan-flash-prompt{
     font-family:'Barlow Semi Condensed',sans-serif; font-weight:800; font-size:22px;
     color:var(--danger); text-transform:uppercase; letter-spacing:0.03em; text-align:center;
@@ -530,7 +533,7 @@
     <span class="tagline">Smart Load-Out. Simplified.</span>
   </div>
   <div style="display:flex; align-items:center; gap:12px;">
-    <span class="version-tag" id="versionTagRight">4.04.0b</span>
+    <span class="version-tag" id="versionTagRight">4.07.0b</span>
     <div style="display:flex; align-items:center; gap:9px;">
       <span class="store-label" id="storeLabel"></span>
       <span class="today mono" id="todayLabel"></span>
@@ -6912,10 +6915,9 @@ function seqBayInfo(day, rec){
 function seqBayHtml(info){
   if(!info) return '';
   const boxes = [1,2,3].map(b=>'<div class="seq-bay'+(b===info.bay?' on':'')+'"><span class="seq-bay-no">'+b+'</span></div>').join('');
-  return '<div class="seq-bay-wrap"><div class="seq-bay-title">BAY</div>'
-    + '<div class="seq-bay-row">'+boxes+'</div>'
-    + '<div class="seq-bay-note">Planned sequence '+escapeHtml(String(info.seq))+' · order '+info.rank+' of '+info.n+'</div></div>';
+  return '<div class="seq-bay-wrap"><div class="seq-bay-title">BAY</div><div class="seq-bay-row">'+boxes+'</div></div>';
 }
+function seqNoteText(info){ return info ? ' · sequence '+info.seq+' ('+info.rank+' of '+info.n+')' : ''; }
 
 function commitOrderScanMatch(date, rec){
   // Found in today's own upload — proceed normally. No rebook question here,
@@ -7355,15 +7357,15 @@ function renderScanStages(){
     return;
   }
   stageA.style.display='block';
+  const isEmpuScanner = N_CODES.includes(currentUserCode);
   stageA.innerHTML = '<div style="text-align:left;">'
     + '<div style="font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">Order scanned'+(currentScanOrder.isPreload?' <span class="badge preloaded-badge" style="text-transform:none;">Preload</span>':'')+'</div>'
     + '<div class="scan-order-no mono">'+escapeHtml(currentScanOrder.orderNo)+'</div>'
     + '<div class="scan-zone-driver">'
-    +   '<span class="zd-chip zone">Zone '+escapeHtml(currentScanOrder.zone)+'</span>'
-    +   '<span class="zd-chip driver">Driver '+escapeHtml(currentScanOrder.driverNo)+'</span>'
+    +   (isEmpuScanner ? '' : '<div class="zone-col"><span class="zd-chip zone big">Zone '+escapeHtml(currentScanOrder.zone)+'</span>'+seqBayHtml(currentScanOrder.seqInfo)+'</div>') // EMPU users (N codes, incl. NTL01) don't load into a zone
+    +   '<span class="zd-chip driver big">Driver '+escapeHtml(currentScanOrder.driverNo)+'</span>'
     + '</div>'
-    + '<div class="subtext" style="margin-bottom:0;">'+escapeHtml(currentScanOrder.suburb)+' · '+currentScanOrder.items+' items</div>'
-    + seqBayHtml(currentScanOrder.seqInfo)
+    + '<div class="subtext" style="margin-bottom:0;">'+escapeHtml(currentScanOrder.suburb)+' · '+currentScanOrder.items+' items'+(isEmpuScanner ? '' : seqNoteText(currentScanOrder.seqInfo))+'</div>'
     + '</div>';
   stageBWrap.innerHTML = renderStageB(null);
   setupZqrInput();
