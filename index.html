@@ -3,7 +3,33 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-<title>Goods Outflow — Load-Out Control (4.07.0b)</title>
+<title>Goods Outflow — Load-Out Control (4.09.0b)</title>
+<script>
+/* Stop-gap deterrent (v4.09): blocks the usual "view source" / DevTools shortcuts and the right-click menu for everyone except the
+   master login. It only deters casual curiosity: the page's code is always sent to the browser, so it cannot truly be hidden. */
+(function(){
+  function devAllowed(){ try{ return currentUserCode==='VJ01' || currentUserIsMasterAccess===true; }catch(e){ return false; } }
+  function isEditable(t){
+    if(!t || !t.closest) return false;
+    return !!t.closest('input, textarea, select, [contenteditable="true"]');
+  }
+  document.addEventListener('contextmenu', function(e){
+    if(devAllowed() || isEditable(e.target)) return; // keep long-press Paste / Select working in the scan boxes
+    e.preventDefault();
+  }, true);
+  document.addEventListener('keydown', function(e){
+    if(devAllowed()) return;
+    const k = String(e.key||'').toLowerCase();
+    const ctrl = e.ctrlKey || e.metaKey;
+    const blocked =
+      e.key === 'F12' ||
+      (ctrl && !e.shiftKey && !e.altKey && (k==='u' || k==='s')) ||          // View source, Save page
+      (ctrl && e.shiftKey && (k==='i' || k==='j' || k==='c' || k==='k')) || // DevTools / console / inspect (Windows, Linux)
+      (e.metaKey && e.altKey && (k==='i' || k==='j' || k==='u' || k==='c')); // DevTools / source (Mac)
+    if(blocked){ e.preventDefault(); e.stopPropagation(); }
+  }, true);
+})();
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -533,7 +559,7 @@
     <span class="tagline">Smart Load-Out. Simplified.</span>
   </div>
   <div style="display:flex; align-items:center; gap:12px;">
-    <span class="version-tag" id="versionTagRight">4.07.0b</span>
+    <span class="version-tag" id="versionTagRight">4.09.0b</span>
     <div style="display:flex; align-items:center; gap:9px;">
       <span class="store-label" id="storeLabel"></span>
       <span class="today mono" id="todayLabel"></span>
@@ -802,7 +828,7 @@
 
       <label class="field">
         <span class="lbl">Scanner input</span>
-        <input type="text" id="scanInput" autocomplete="off"/>
+        <input type="text" id="scanInput" autocomplete="off" inputmode="none"/>
       </label>
       <div class="btn-row" style="margin-bottom:16px;">
         <button class="btn btn-ghost" id="resetScanBtn">Reset</button>
@@ -7289,7 +7315,7 @@ async function handleZqrScan(raw){
 
 function renderStageB(result){
   const manualRow = '<div class="manual-zqr-row">'
-    + '<input type="text" id="manualZqrInput" autocomplete="off"/>'
+    + '<input type="text" id="manualZqrInput" autocomplete="off" inputmode="none"/>'
     + '</div>';
   if(result==='match'){
     return '<div class="scan-stage step-b match"><div class="scan-result-big" style="color:var(--success);">DELIVERED ✓</div>'
@@ -7308,12 +7334,33 @@ function renderStageB(result){
    for an order, or the stage-2 field once an order's been scanned and we're
    waiting on the ZQR. This is what makes focus actually land in "the second
    scan column" rather than staying on the stage-1 field the whole time. */
+/* On-screen keypad: the scan boxes keep focus so scanner keystrokes always land in them, but the Android keypad stays hidden
+   (inputmode="none") so it doesn't cover the order details. Tap the box twice to bring the keypad up for typing by hand;
+   it hides again after the next scan, or when the box loses focus. */
+function enableKeypadOnDoubleTap(el){
+  if(!el || el._kpBound) return;
+  el._kpBound = true;
+  el.setAttribute('inputmode','none');
+  let lastTap = 0, switching = false;
+  el.addEventListener('click', ()=>{
+    const now = Date.now();
+    if(now - lastTap < 600){
+      lastTap = 0; switching = true;
+      el.setAttribute('inputmode','text');
+      el.blur();
+      setTimeout(()=>{ el.focus(); switching = false; }, 40);
+    }else lastTap = now;
+  });
+  el.addEventListener('blur', ()=>{ if(!switching) el.setAttribute('inputmode','none'); });
+}
+function hideScanKeypad(el){ if(el && el.getAttribute('inputmode')!=='none') el.setAttribute('inputmode','none'); }
+
 function focusActiveInput(){
   if(currentScanOrder){
     const z = document.getElementById('manualZqrInput');
-    if(z) z.focus();
+    if(z){ hideScanKeypad(z); z.focus(); }
   }else{
-    if(scanInput) scanInput.focus();
+    if(scanInput){ hideScanKeypad(scanInput); scanInput.focus(); }
   }
 }
 
@@ -7327,6 +7374,7 @@ function sharedBlurRecapture(e){
   }, 150);
 }
 scanInput.addEventListener('blur', sharedBlurRecapture);
+enableKeypadOnDoubleTap(scanInput);
 
 /* Manual fallback: some mobile browsers block programmatic focus outright
    unless it happens inside a direct tap — tapping anywhere on the scan card
@@ -7344,6 +7392,7 @@ function setupZqrInput(){
   if(!input) return;
   input.addEventListener('blur', sharedBlurRecapture);
   attachScanDetection(input, (val)=>handleZqrScan(val));
+  enableKeypadOnDoubleTap(input);
   input.focus();
 }
 
