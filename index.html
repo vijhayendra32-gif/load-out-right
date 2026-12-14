@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-<title>Goods Outflow — Load-Out Control (4.09.0b)</title>
+<title>Goods Outflow — Load-Out Control (4.09.4b)</title>
 <script>
 /* Stop-gap deterrent (v4.09): blocks the usual "view source" / DevTools shortcuts and the right-click menu for everyone except the
    master login. It only deters casual curiosity: the page's code is always sent to the browser, so it cannot truly be hidden. */
@@ -559,7 +559,7 @@
     <span class="tagline">Smart Load-Out. Simplified.</span>
   </div>
   <div style="display:flex; align-items:center; gap:12px;">
-    <span class="version-tag" id="versionTagRight">4.09.0b</span>
+    <span class="version-tag" id="versionTagRight">4.09.4b</span>
     <div style="display:flex; align-items:center; gap:9px;">
       <span class="store-label" id="storeLabel"></span>
       <span class="today mono" id="todayLabel"></span>
@@ -713,6 +713,21 @@
         </div>
         <div id="manualManageStatus" class="subtext" style="margin-top:8px; margin-bottom:0;"></div>
       </div>
+    </div>
+
+    <div class="card" id="exceptionsCard" style="display:none;">
+      <h2>Exceptions</h2>
+      <div class="subtext">A manual override for an order that should not go out as normal. When anyone scans it, they get a warning: <b>ASD</b> asks "Proceed to deliver?" (Yes / No); <b>Cancelled</b> says the order has been cancelled. Add saves straight away; Delete removes it so the order scans normally again.</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <select id="exceptionTypeSelect" style="flex:1; min-width:150px; padding:9px 11px; border:1.5px solid var(--line); border-radius:8px; font-size:14px;">
+          <option value="asd">ASD (waiting for article)</option>
+          <option value="cancelled">Cancelled order</option>
+        </select>
+        <input type="text" id="exceptionOrderInput" placeholder="Order No." autocomplete="off" style="flex:1; min-width:120px; padding:9px 11px; border:1.5px solid var(--line); border-radius:8px; font-size:14px;"/>
+        <button class="btn btn-primary" id="exceptionAddBtn">Add</button>
+      </div>
+      <div id="exceptionStatus" class="subtext" style="margin-top:8px; margin-bottom:0;"></div>
+      <div id="exceptionsList" style="margin-top:12px;"></div>
     </div>
 
     <div class="card">
@@ -1874,7 +1889,7 @@ async function readJsonList(suffix){
 const SCAN_LOG_MAX = 40;
 const SCAN_KIND_LABELS = {
   'transit':'In transit', 'rescan':'Re-scan', 'delivered':'Delivered',
-  'wrong-zone':'Wrong location', 'reset':'Reset', 'cleared':'Scan cleared', 'manual-delivered':'Marked delivered manually'
+  'wrong-zone':'Wrong location', 'reset':'Reset', 'cleared':'Scan cleared', 'manual-delivered':'Marked delivered manually', 'manual-add':'Added manually'
 };
 function addScanEvent(rec, kind, by, at, detail){
   if(!rec) return;
@@ -2507,7 +2522,8 @@ function showView(name){
     clearInterval(preloadInterval);
     preloadInterval = null;
   }
-  if(name==='scan') focusActiveInput();
+  if(name==='scan'){ focusActiveInput(); loadExceptions().catch(()=>{}); }
+  if(name==='upload') renderExceptionsCard();
   if(name==='admin') renderAdminStoreList();
   if(name==='dashboard'){
     refreshDashboard();
@@ -3042,9 +3058,9 @@ function renderScanLogTable(){
   const filtering = !!(fTime || fUser || fOrder || fZone || fScan);
   const fromMin = fTime ? parseTimeFilter(fTime) : null;
   const minutesOfDay = iso => { const d = new Date(iso); return d.getHours()*60 + d.getMinutes() + d.getSeconds()/60; };
-  const rowsAll = scanLogEvents.map(e=>Object.assign({ timeText: new Date(e.at).toLocaleTimeString() }, e));
+  const rowsAll = scanLogEvents.map(e=>Object.assign({ timeText: e.at ? new Date(e.at).toLocaleTimeString() : '\u2014' }, e));
   const rows = rowsAll.filter(e=>
-    (fromMin===null || minutesOfDay(e.at) >= fromMin) &&
+    (fromMin===null || (e.at && minutesOfDay(e.at) >= fromMin)) &&
     (fromMin!==null || !fTime || e.timeText.toLowerCase().includes(fTime)) &&
     (!fUser || String(e.by).toLowerCase().includes(fUser)) &&
     (!fOrder || String(e.orderNo).toLowerCase().includes(fOrder)) &&
@@ -3350,6 +3366,11 @@ async function renderActivityLog(){
   const preOrdersForLog = await loadPreloadOrders(date);
   const scanEvents = [];
   (day ? day.records : []).forEach(r=> scanEventsOf(r).forEach(e=> scanEvents.push({ at:e.at, by:e.by, k:e.k, orderNo:r.orderNo, zone:r.zone, d:e.d, pre:false })));
+  // Orders added by hand (not in the uploaded manifest): who added them, when, and from where.
+  // Orders added before v4.09.2 have no user or time saved, so they are listed at the bottom as "not recorded".
+  (day ? day.records : []).filter(r=>r.manuallyAdded).forEach(r=> scanEvents.push({
+    at: r.addedAt || '', by: r.addedBy ? (r.addedBy===MASTER_ID ? 'Master' : r.addedBy) : 'not recorded', k:'manual-add', orderNo:r.orderNo, zone:r.zone,
+    d: 'driver '+(r.driverNo||'\u2014')+(r.addedVia==='scan' ? ', scan screen' : r.addedVia==='upload' ? ', Upload page' : ''), pre:false }));
   (preOrdersForLog||[]).forEach(r=> scanEventsOf(r).forEach(e=> scanEvents.push({ at:e.at, by:e.by, k:e.k, orderNo:r.orderNo, zone:r.zone, d:e.d, pre:true })));
   scanEvents.sort((a,b)=> b.at.localeCompare(a.at));
   scanLogEvents = scanEvents;
@@ -3941,7 +3962,7 @@ const CHANGE_ACTION_LABELS = {
   'upload':'Uploaded orders', 'upload-overwrite':'Re-uploaded (replaced existing data)',
   'delete-date':'Deleted date data', 'clear-scans':'Deleted orders (clear scan activity)',
   'restore':'Restored safety copy', 'blocked-upload':'Re-upload blocked', 'blocked-delete':'Delete blocked',
-  'preload-upload':'Uploaded preload', 'preload-overwrite':'Re-uploaded preload (replaced existing data)', 'preload-delete':'Deleted preload file'
+  'manual-order':'Added order manually', 'exception-add':'Exception added', 'exception-delete':'Exception deleted', 'exception-scan':'Scanned a cancelled order', 'exception-asd-yes':'ASD order \u2014 proceeded', 'exception-asd-no':'ASD order \u2014 stopped', 'preload-upload':'Uploaded preload', 'preload-overwrite':'Re-uploaded preload (replaced existing data)', 'preload-delete':'Deleted preload file'
 };
 async function renderChangeLog(){
   const isManagerView = ACTIVITY_LOG_CODES.includes(currentUserCode) || currentUserIsMasterAccess;
@@ -4949,7 +4970,7 @@ document.getElementById('swapZonesBtn').addEventListener('click', async ()=>{
 /* Creates a new order record for an order that isn't in the uploaded file,
    assigning it directly to a driver. Reused by both the Upload page's manual
    form and the scan-flow fallback for rebooked/unrecognised orders. */
-async function manuallyCreateOrderRecord(date, orderNo, driverNo, initialStatus){
+async function manuallyCreateOrderRecord(date, orderNo, driverNo, initialStatus, via){
   let createdRec = null;
   const ok = await updateDayAtomic(date, (day)=>{
     if(day.records.find(r=>r.orderNo===orderNo)) return; // already exists — don't duplicate
@@ -4960,18 +4981,124 @@ async function manuallyCreateOrderRecord(date, orderNo, driverNo, initialStatus)
     createdRec = {
       id: uid(), category:'', orderNo, driverNo, driverName:'', zone, vehicleType,
       suburb:'', items:0, details:'', isNetley:false, status: initialStatus||'pending',
-      manuallyAdded:true
+      manuallyAdded:true, addedBy: currentUserCode || '', addedAt: new Date().toISOString(), addedVia: via || 'upload'
     };
     day.records.push(createdRec);
     // Once a real order exists for this driver, they no longer need the
     // placeholder entry — their zone now lives on the real record instead.
     if(manualEntry) day.manualDrivers = day.manualDrivers.filter(m=>m.driverNo!==driverNo);
   });
+  if(ok && createdRec) logDataChange('manual-order', date, 'Order '+orderNo+' assigned to driver '+driverNo+(via==='scan' ? ' (scan screen)' : ' (Upload page)'));
   return ok ? createdRec : null;
 }
+// "Added manually by M01 at 14/12 08:12 (Upload page)" — for orders that were not in the uploaded manifest.
+function manualAddedText(r){
+  if(!r || !r.manuallyAdded) return '';
+  const who = r.addedBy ? (r.addedBy===MASTER_ID ? 'Master' : r.addedBy) : '';
+  let when = '';
+  if(r.addedAt){ const d = new Date(r.addedAt); when = d.toLocaleDateString([], {day:'2-digit', month:'2-digit'})+' '+d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); }
+  if(!who && !when) return 'Added manually \u2014 who added it was not recorded';
+  return 'Added manually'+(who ? ' by <b>'+escapeHtml(who)+'</b>' : '')+(when ? ' at '+escapeHtml(when) : '')
+    + (r.addedVia==='scan' ? ' (scan screen)' : r.addedVia==='upload' ? ' (Upload page)' : '');
+}
+// A CDUID scanned or typed into an Order No. box is cut to its first 9 digits (the Order No.), as on the Scan page.
+function firstNineDigits(v){
+  v = String(v||'').trim();
+  return /^\d{10,}$/.test(v) ? v.slice(0, ORDER_NO_LENGTH) : v;
+}
+['manualOrderNoInput','manualOrderManageInput'].forEach(id=>{
+  const el = document.getElementById(id);
+  el.addEventListener('input', ()=>{ const t = firstNineDigits(el.value); if(t!==el.value) el.value = t; });
+});
+
+/* ---- Exceptions: a manual override list (ASD / Cancelled) ----
+   Kept as one small list in the database. Managers M01 / TL01 / LL01 (and master) edit it on the Upload page;
+   every order scan checks it first. */
+const EXCEPTION_EDITORS = ['M01','TL01','LL01'];
+const EXCEPTION_LABELS = { asd:'ASD', cancelled:'Cancelled' };
+const EXCEPTIONS_MAX = 300;
+let exceptionsCache = [];
+function canEditExceptions(){ return EXCEPTION_EDITORS.includes(currentUserCode) || canClearScanData(); }
+async function loadExceptions(){ const l = await readJsonList('exceptions'); exceptionsCache = l; return l; }
+// A fresh read on every scan (so a change made on another device applies at once); if it is slow, the last copy is used.
+async function findException(orderNo){
+  try{
+    const l = await Promise.race([loadExceptions(), new Promise((_,rej)=> setTimeout(()=>rej(new Error('slow')), 2500))]);
+    return l.find(e=>e.orderNo===orderNo) || null;
+  }catch(e){ return exceptionsCache.find(x=>x.orderNo===orderNo) || null; }
+}
+// Returns true if the scan may carry on. ASD: Yes carries on, No stops. Cancelled: always stops.
+async function exceptionGate(orderNo){
+  const ex = await findException(orderNo);
+  if(!ex) return true;
+  beep(220,400,'alert');
+  const orderLine = '<div style="margin-bottom:10px;">Order <b class="mono">'+escapeHtml(orderNo)+'</b></div>';
+  if(ex.type==='cancelled'){
+    logDataChange('exception-scan', todayISO(), 'Cancelled order '+orderNo+' was scanned');
+    await confirmDialog('Order cancelled', orderLine+'<div style="font-size:19px; font-weight:800; color:var(--danger);">Order has been cancelled. Check status.</div>', 'OK', { hideCancel:true, focus:'proceed' });
+    return false;
+  }
+  const yes = await confirmDialog('ASD Alert', orderLine+'<div style="font-size:19px; font-weight:800; color:var(--danger);">ASD Alert.</div><div style="font-size:17px; font-weight:700; margin-top:4px;">Proceed to deliver?</div>', 'Yes', { cancelLabel:'No', proceedClass:'btn-primary', focus:'cancel' });
+  logDataChange(yes ? 'exception-asd-yes' : 'exception-asd-no', todayISO(), 'ASD order '+orderNo+(yes ? ': proceeded to deliver' : ': stopped, not delivered'));
+  return yes;
+}
+async function renderExceptionsCard(){
+  const card = document.getElementById('exceptionsCard');
+  if(!card) return;
+  if(!canEditExceptions()){ card.style.display = 'none'; return; }
+  card.style.display = '';
+  const list = await loadExceptions();
+  const box = document.getElementById('exceptionsList');
+  const fmt = iso=>{ const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString([], {day:'2-digit', month:'2-digit'})+' '+d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); };
+  box.innerHTML = list.length
+    ? '<div style="overflow-x:auto;"><table><thead><tr><th>Order No.</th><th>Type</th><th>Added by</th><th></th></tr></thead><tbody>'
+      + list.map(e=>'<tr><td class="mono">'+escapeHtml(e.orderNo)+'</td>'
+        + '<td><span class="badge" style="background:'+(e.type==='cancelled' ? 'var(--danger)' : 'var(--warning)')+'; color:#fff;">'+escapeHtml(EXCEPTION_LABELS[e.type]||e.type)+'</span></td>'
+        + '<td class="mono">'+escapeHtml(e.addedBy==='VJ01' ? 'Master' : (e.addedBy||'—'))+'<div class="subtext" style="margin:0; font-size:11px;">'+escapeHtml(fmt(e.addedAt))+'</div></td>'
+        + '<td><button class="btn btn-ghost btn-sm exception-del-btn" data-id="'+escapeHtml(e.id)+'">Delete</button></td></tr>').join('')
+      + '</tbody></table></div>'
+    : '<div class="subtext" style="margin-bottom:0;">No exceptions listed.</div>';
+}
+document.getElementById('exceptionAddBtn').addEventListener('click', async ()=>{
+  const status = document.getElementById('exceptionStatus');
+  status.style.color = '';
+  if(!canEditExceptions()){ status.style.color = 'var(--danger)'; status.textContent = 'Only M01, TL01 and LL01 can change Exceptions.'; return; }
+  const input = document.getElementById('exceptionOrderInput');
+  const orderNo = firstNineDigits(input.value);
+  const type = document.getElementById('exceptionTypeSelect').value;
+  if(!orderNo){ status.style.color = 'var(--danger)'; status.textContent = 'Enter an Order No.'; return; }
+  let dupType = null;
+  const ok = await updateJsonListAtomic('exceptions', list=>{
+    const hit = list.find(e=>e.orderNo===orderNo);
+    if(hit){ dupType = hit.type; return list; }
+    return [{ id: uid(), orderNo, type, addedBy: currentUserCode, addedAt: new Date().toISOString() }].concat(list).slice(0, EXCEPTIONS_MAX);
+  });
+  if(dupType){ status.style.color = 'var(--danger)'; status.textContent = 'Order '+orderNo+' is already listed as '+(EXCEPTION_LABELS[dupType]||dupType)+'. Delete it first to change the type.'; return; }
+  if(!ok){ status.style.color = 'var(--danger)'; status.textContent = 'Could not save — check the connection and try again.'; return; }
+  logDataChange('exception-add', todayISO(), (EXCEPTION_LABELS[type]||type)+': order '+orderNo);
+  status.style.color = 'var(--success)'; status.textContent = 'Saved: order '+orderNo+' — '+(EXCEPTION_LABELS[type]||type)+'.';
+  input.value = '';
+  renderExceptionsCard();
+});
+document.getElementById('exceptionOrderInput').addEventListener('input', e=>{ const t = firstNineDigits(e.target.value); if(t!==e.target.value) e.target.value = t; });
+document.getElementById('exceptionOrderInput').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); document.getElementById('exceptionAddBtn').click(); } });
+document.getElementById('exceptionsList').addEventListener('click', async e=>{
+  const btn = e.target.closest('.exception-del-btn');
+  if(!btn || !canEditExceptions()) return;
+  const hit = exceptionsCache.find(x=>x.id===btn.dataset.id);
+  const label = hit ? 'order '+hit.orderNo+' ('+(EXCEPTION_LABELS[hit.type]||hit.type)+')' : 'this exception';
+  const yes = await confirmDialog('Delete exception', 'Remove '+escapeHtml(label)+' from Exceptions? It will scan normally again.', 'Delete');
+  if(!yes) return;
+  const ok = await updateJsonListAtomic('exceptions', list=> list.filter(x=>x.id!==btn.dataset.id));
+  const status = document.getElementById('exceptionStatus');
+  if(!ok){ status.style.color = 'var(--danger)'; status.textContent = 'Could not delete — check the connection and try again.'; return; }
+  if(hit) logDataChange('exception-delete', todayISO(), (EXCEPTION_LABELS[hit.type]||hit.type)+': order '+hit.orderNo+' removed');
+  status.style.color = 'var(--success)'; status.textContent = 'Deleted.';
+  renderExceptionsCard();
+});
 
 document.getElementById('manualAssignOrderBtn').addEventListener('click', async ()=>{
-  const orderNo = document.getElementById('manualOrderNoInput').value.trim();
+  const orderNo = firstNineDigits(document.getElementById('manualOrderNoInput').value);
   const driverNo = document.getElementById('manualOrderDriverSelect').value;
   const date = document.getElementById('uploadDate').value || todayISO();
   const statusEl = document.getElementById('manualAssignStatus');
@@ -4982,7 +5109,7 @@ document.getElementById('manualAssignOrderBtn').addEventListener('click', async 
     statusEl.textContent = 'Order '+orderNo+' already exists for this date.';
     return;
   }
-  const rec = await manuallyCreateOrderRecord(date, orderNo, driverNo, 'pending');
+  const rec = await manuallyCreateOrderRecord(date, orderNo, driverNo, 'pending', 'upload');
   if(!rec){ statusEl.textContent = 'No upload exists for this date yet — upload a file first.'; return; }
   document.getElementById('manualOrderNoInput').value = '';
   statusEl.innerHTML = rec.zone
@@ -5041,7 +5168,7 @@ document.getElementById('swapEntireJobBtn').addEventListener('click', async ()=>
 });
 
 document.getElementById('manualMarkDeliveredBtn').addEventListener('click', async ()=>{
-  const orderNo = document.getElementById('manualOrderManageInput').value.trim();
+  const orderNo = firstNineDigits(document.getElementById('manualOrderManageInput').value);
   const date = document.getElementById('uploadDate').value || todayISO();
   const statusEl = document.getElementById('manualManageStatus');
   if(!orderNo){ statusEl.textContent = 'Enter an order no. first.'; return; }
@@ -5070,7 +5197,7 @@ document.getElementById('manualMarkDeliveredBtn').addEventListener('click', asyn
 });
 
 document.getElementById('manualClearOrderBtn').addEventListener('click', async ()=>{
-  const orderNo = document.getElementById('manualOrderManageInput').value.trim();
+  const orderNo = firstNineDigits(document.getElementById('manualOrderManageInput').value);
   const date = document.getElementById('uploadDate').value || todayISO();
   const statusEl = document.getElementById('manualManageStatus');
   if(!orderNo){ statusEl.textContent = 'Enter an order no. first.'; return; }
@@ -6311,27 +6438,33 @@ document.getElementById('modalOverlay').addEventListener('click', (e)=>{
 /* Reusable confirmation dialog (supports HTML/bold in the body, unlike the
    native confirm()). Returns a Promise<boolean> — true if the person clicked
    "Proceed anyway", false for Cancel or dismissing the overlay. */
-function confirmDialog(title, bodyHtml, proceedLabel){
+function confirmDialog(title, bodyHtml, proceedLabel, opts){
+  opts = opts || {};
   return new Promise((resolve)=>{
     const overlay = document.getElementById('confirmModalOverlay');
+    const proceedBtn = document.getElementById('confirmModalProceed');
+    const cancelBtn = document.getElementById('confirmModalCancel');
     document.getElementById('confirmModalTitle').textContent = title;
     document.getElementById('confirmModalBody').innerHTML = bodyHtml;
-    const proceedBtn = document.getElementById('confirmModalProceed');
     proceedBtn.textContent = proceedLabel || 'Proceed anyway';
+    proceedBtn.className = 'btn ' + (opts.proceedClass || 'btn-danger');
+    cancelBtn.textContent = opts.cancelLabel || 'Cancel';
+    cancelBtn.style.display = opts.hideCancel ? 'none' : '';
     overlay.classList.add('show');
+    if(opts.focus==='cancel') cancelBtn.focus(); else if(opts.focus==='proceed') proceedBtn.focus();
 
     function cleanup(result){
       overlay.classList.remove('show');
       proceedBtn.removeEventListener('click', onProceed);
       cancelBtn.removeEventListener('click', onCancel);
       overlay.removeEventListener('click', onOverlayClick);
+      proceedBtn.className = 'btn btn-danger'; cancelBtn.textContent = 'Cancel'; cancelBtn.style.display = '';
       resolve(result);
     }
     function onProceed(){ cleanup(true); }
     function onCancel(){ cleanup(false); }
     function onOverlayClick(e){ if(e.target===overlay) cleanup(false); }
 
-    const cancelBtn = document.getElementById('confirmModalCancel');
     proceedBtn.addEventListener('click', onProceed);
     cancelBtn.addEventListener('click', onCancel);
     overlay.addEventListener('click', onOverlayClick);
@@ -7017,6 +7150,7 @@ async function handleOrderScan(raw){
   raw = String(raw||'').replace(/[\u0000-\u001f\u007f\u200b-\u200d\ufeff]/g,'').trim().replace(/^\][A-Za-z][0-9A-Za-z]/,'');
   const parsed = parseOrderCode(raw);
   const lookupCode = extractOrderNoFromScan(parsed.orderNo);
+  if(!(await exceptionGate(lookupCode))){ focusActiveInput(); return; } // ASD / Cancelled warning
   let date = parsed.date || document.getElementById('formsDate').value || todayISO();
   const lk = await loadDayReliable(date);
   let day = lk.day;
@@ -7144,7 +7278,7 @@ function renderManualDriverFallback(orderNo, date){
   document.getElementById('manualFallbackConfirmBtn').addEventListener('click', async ()=>{
     const driverNo = document.getElementById('manualFallbackDriverSelect').value;
     if(!driverNo){ toast('Select a driver first.'); return; }
-    const rec = await manuallyCreateOrderRecord(date, orderNo, driverNo, 'in-transit');
+    const rec = await manuallyCreateOrderRecord(date, orderNo, driverNo, 'in-transit', 'scan');
     if(!rec){ toast('Could not assign — order may already exist.'); return; }
     currentScanOrder = { date, orderNo: rec.orderNo, zone: rec.zone, driverNo: rec.driverNo,
                           category: rec.category, suburb: rec.suburb, items: rec.items, recId: rec.id };
@@ -7215,6 +7349,7 @@ function renderPreloadOrderDisambiguation(date, lookupCode, matches){
 async function handlePreloadOrderScanUnified(raw){
   const date = document.getElementById('scanPreloadDate').value || todayISO();
   const lookupCode = extractOrderNoFromScan(raw.trim());
+  if(!(await exceptionGate(lookupCode))){ focusActiveInput(); return; }
   const orders = await loadPreloadOrders(date);
   const matches = orders.filter(r=>r.orderNo===lookupCode);
 
@@ -7348,7 +7483,7 @@ function enableKeypadOnDoubleTap(el){
       lastTap = 0; switching = true;
       el.setAttribute('inputmode','text');
       el.blur();
-      setTimeout(()=>{ el.focus(); switching = false; }, 40);
+      setTimeout(()=>{ el.focus({preventScroll:true}); switching = false; }, 40);
     }else lastTap = now;
   });
   el.addEventListener('blur', ()=>{ if(!switching) el.setAttribute('inputmode','none'); });
@@ -7358,9 +7493,9 @@ function hideScanKeypad(el){ if(el && el.getAttribute('inputmode')!=='none') el.
 function focusActiveInput(){
   if(currentScanOrder){
     const z = document.getElementById('manualZqrInput');
-    if(z){ hideScanKeypad(z); z.focus(); }
+    if(z){ hideScanKeypad(z); z.focus({preventScroll:true}); }
   }else{
-    if(scanInput){ hideScanKeypad(scanInput); scanInput.focus(); }
+    if(scanInput){ hideScanKeypad(scanInput); scanInput.focus({preventScroll:true}); }
   }
 }
 
@@ -7393,7 +7528,7 @@ function setupZqrInput(){
   input.addEventListener('blur', sharedBlurRecapture);
   attachScanDetection(input, (val)=>handleZqrScan(val));
   enableKeypadOnDoubleTap(input);
-  input.focus();
+  input.focus({preventScroll:true});
 }
 
 function renderScanStages(){
@@ -7418,6 +7553,22 @@ function renderScanStages(){
     + '</div>';
   stageBWrap.innerHTML = renderStageB(null);
   setupZqrInput();
+  showScannedOrderAtTop();
+}
+// After the first scan, keep the order no., Zone and Driver in view (just under the tabs) instead of letting the browser
+// scroll down to the ZQR box, which pushed the Zone off the top of small RDT screens.
+function showScannedOrderAtTop(){
+  const go = ()=>{
+    const el = document.getElementById('stageA');
+    if(!el || el.style.display==='none' || !document.getElementById('view-scan').classList.contains('active')) return;
+    const nav = document.getElementById('tabs');
+    const stickyBottom = nav ? nav.getBoundingClientRect().bottom : 0;
+    const y = el.getBoundingClientRect().top + window.pageYOffset - stickyBottom - 10;
+    window.scrollTo(0, Math.max(0, y));
+  };
+  go();
+  requestAnimationFrame(go);
+  setTimeout(go, 120); // once more after the browser's own focus / layout adjustments have settled
 }
 
 /* ============================= SEARCH VIEW ============================= */
@@ -7603,6 +7754,7 @@ async function liveOrderLookup(){
       + (found.preloadOnly ? ' <span class="badge preloaded-badge">Preloaded on '+escapeHtml(formatDDMMYYYY(found.date))+'</span>'
         : found.preloaded ? ' <span class="badge preloaded-badge">Preloaded on '+escapeHtml(found.preloadedOn ? formatDDMMYYYY(found.preloadedOn) : '')+'</span>' : '')
       + (found.manuallyAdded ? ' <span class="badge" style="background:var(--danger); color:#fff;">Not in manifest</span>' : '')
+      + (found.manuallyAdded ? '<div class="subtext" style="margin-top:2px; margin-bottom:0;">'+manualAddedText(found)+'</div>' : '')
       + (found.preloadOnly ? '<div class="subtext" style="margin-top:2px; margin-bottom:0;">Preload list \u2014 not on a manifest yet</div>' : '')
       + (refNo ? '<div class="subtext" style="margin-top:2px; margin-bottom:0;">Ref.no <b class="mono">'+escapeHtml(refNo)+'</b></div>' : '')
       + '</div>'
@@ -7878,7 +8030,8 @@ async function runSearch(){
       }
       const refNo = orderNoCounts[r.orderNo] > 1 ? extract8DigitRef(r.customerRef) : '';
       const refLine = refNo ? '<div class="subtext" style="margin-top:2px;">Ref.no <b class="mono">'+escapeHtml(refNo)+'</b></div>' : '';
-      return '<tr><td class="mono">'+escapeHtml(r.orderNo)+preloadBadge+refLine+'</td><td>'+escapeHtml(r.driverNo)+'</td>'
+      const manualLine = r.manuallyAdded ? '<div class="subtext" style="margin-top:2px;">'+manualAddedText(r)+'</div>' : '';
+      return '<tr><td class="mono">'+escapeHtml(r.orderNo)+preloadBadge+refLine+manualLine+'</td><td>'+escapeHtml(r.driverNo)+'</td>'
       +(showZone?'<td>'+escapeHtml(r.zone)+'</td>':'')+'<td>'+escapeHtml(r.suburb)+'</td><td>'+r.items+'</td>'
       +'<td><span class="badge '+r.status+'">'+r.status+'</span>'+empuLabel+'</td></tr>';
     }).join('')
