@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-<title>Goods Outflow — Load-Out Control (4.09.11b)</title>
+<title>Goods Outflow — Load-Out Control (4.09.15b)</title>
 <script>
 /* Stop-gap deterrent (v4.09): blocks the usual "view source" / DevTools shortcuts and the right-click menu for everyone except the
    master login. It only deters casual curiosity: the page's code is always sent to the browser, so it cannot truly be hidden. */
@@ -567,7 +567,7 @@
     <span class="tagline">Smart Load-Out. Simplified.</span>
   </div>
   <div style="display:flex; align-items:center; gap:12px;">
-    <span class="version-tag" id="versionTagRight">4.09.11b</span>
+    <span class="version-tag" id="versionTagRight">4.09.15b</span>
     <div style="display:flex; align-items:center; gap:9px;">
       <span class="store-label" id="storeLabel"></span>
       <span class="today mono" id="todayLabel"></span>
@@ -844,6 +844,7 @@
         <button class="btn btn-primary scan-mode-btn active" data-mode="normal">Normal Scan</button>
         <button class="btn btn-ghost scan-mode-btn" data-mode="preload">Preload Scan</button>
       </div>
+      <div id="scanDateBanner" style="display:none; margin-bottom:14px; padding:12px 14px; border:1.5px solid var(--warning); background:var(--warning-soft); border-radius:8px; font-size:14px; line-height:1.45;"></div>
       <label class="field" id="scanPreloadDateField" style="max-width:220px; display:none;">
         <span class="lbl">Preload date</span>
         <input type="date" id="scanPreloadDate"/>
@@ -2530,7 +2531,7 @@ function showView(name){
     clearInterval(preloadInterval);
     preloadInterval = null;
   }
-  if(name==='scan'){ focusActiveInput(); loadExceptions().catch(()=>{}); }
+  if(name==='scan'){ updateScanDateBanner(); focusActiveInput(); loadExceptions().catch(()=>{}); }
   if(name==='upload') renderExceptionsCard();
   if(name==='admin') renderAdminStoreList();
   if(name==='dashboard'){
@@ -7031,6 +7032,7 @@ document.getElementById('resetScanBtn').addEventListener('click', async ()=>{
 });
 
 async function handleScan(raw){
+  clearKeypadMode(scanInput); clearKeypadMode(document.getElementById('manualZqrInput')); // a scan / Enter was submitted: keypad hides again
   if(!currentScanOrder){
     await handleOrderScan(raw);
   }else{
@@ -7234,17 +7236,42 @@ function renderOrderDisambiguation(date, lookupCode, matches){
   });
 }
 
+/* Scans look the order up on the ZQR Forms date. That date is set when the page loads, and it also changes when someone picks a
+   date or uploads a manifest on the Upload page, and it does not roll over at midnight. If it is not today, say so — loudly. */
+function scanDateInUse(){ return document.getElementById('formsDate').value || todayISO(); }
+function updateScanDateBanner(){
+  const el = document.getElementById('scanDateBanner'); if(!el) return;
+  const d = scanDateInUse(), t = todayISO();
+  if(d===t){ el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = 'block';
+  el.innerHTML = '<div style="font-weight:800; color:var(--warning);">Scanning against '+escapeHtml(formatDDMMYYYY(d))+' \u2014 not today ('+escapeHtml(formatDDMMYYYY(t))+')</div>'
+    + '<div style="margin:4px 0 10px;">Today\u2019s orders will show \u201cOrder not found\u201d until the scan date is today.</div>'
+    + '<button class="btn btn-primary scan-use-today" type="button">Use today</button>';
+}
+function useTodayForScanning(){
+  const f = document.getElementById('formsDate');
+  f.value = todayISO();
+  f.dispatchEvent(new Event('change'));
+  updateScanDateBanner();
+  currentScanOrder = null; renderScanStages();
+  focusActiveInput();
+}
+document.addEventListener('click', e=>{ if(e.target.closest && e.target.closest('.scan-use-today')) useTodayForScanning(); });
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) updateScanDateBanner(); });
 async function handleOrderScan(raw){
   if(scanMode==='preload'){
     await handlePreloadOrderScanUnified(raw);
     return;
   }
   // Scanners can add control characters or a barcode-type prefix (e.g. "]C1") in front of the number — strip those first.
-  raw = String(raw||'').replace(/[\u0000-\u001f\u007f\u200b-\u200d\ufeff]/g,'').trim().replace(/^\][A-Za-z][0-9A-Za-z]/,'');
+  const rawSent = String(raw||''); // exactly what the scanner / box delivered (shown on the Order not found screen)
+  raw = rawSent.replace(/[\u0000-\u001f\u007f\u200b-\u200d\ufeff]/g,'').trim().replace(/^\][A-Za-z][0-9A-Za-z]/,'');
+  raw = raw.replace(/[\p{Cc}\p{Cf}\p{Z}]/gu,''); // also drop any other hidden / space characters a scanner can add (non-breaking space, word joiner, ...)
   const parsed = parseOrderCode(raw);
   const lookupCode = extractOrderNoFromScan(parsed.orderNo);
   if(!(await exceptionGate(lookupCode))){ focusActiveInput(); return; } // ASD / Cancelled warning
   let date = parsed.date || document.getElementById('formsDate').value || todayISO();
+  updateScanDateBanner();
   const lk = await loadDayReliable(date);
   let day = lk.day;
   let matches = day ? day.records.filter(r=>r.orderNo===lookupCode) : [];
@@ -7287,15 +7314,38 @@ async function handleOrderScan(raw){
 
   toast('Order '+lookupCode+' not found');
   beep(220,220,'alert');
+  let otherDateHint = '';
+  if(date !== todayISO()){
+    const tl = await loadDayReliable(todayISO());
+    const onToday = tl.day ? tl.day.records.find(r=>r.orderNo===lookupCode) : null;
+    otherDateHint = '<div style="margin-top:12px; padding:10px 12px; border:1.5px solid var(--warning); background:var(--warning-soft); border-radius:8px; font-size:14px;">'
+      + '<b>The scan date is '+escapeHtml(formatDDMMYYYY(date))+', not today.</b> '
+      + (onToday ? 'This order <b>is</b> on today\u2019s upload ('+escapeHtml(formatDDMMYYYY(todayISO()))+'). ' : 'Check it against today\u2019s upload ('+escapeHtml(formatDDMMYYYY(todayISO()))+'). ')
+      + '<div style="margin-top:8px;"><button class="btn btn-primary scan-use-today" type="button">Use today and scan again</button></div></div>';
+  }
   const stageA = document.getElementById('stageA');
   stageA.style.display = 'block';
   stageA.innerHTML = '<div style="text-align:left;">'
     + '<div class="scan-result-big" style="color:var(--danger);">ORDER NOT FOUND</div>'
     + '<div class="subtext" style="margin-bottom:0;">Order <b class="mono">'+escapeHtml(lookupCode)+'</b> is not in today\u2019s upload.</div>'
     + '<div class="subtext" style="margin-top:10px; margin-bottom:0;">Probably not manifested, wrong date on Freight Note, Check CPS/ISELL.</div>'
+    + '<div class="subtext" style="margin-top:10px; margin-bottom:0; font-size:12px;">Checked the '+escapeHtml(formatDDMMYYYY(date))+' upload: '
+    + (day && Array.isArray(day.records) ? '<b>'+day.records.length+'</b> orders loaded' : '<b>no upload found</b> for this date')+'.</div>'
+    + otherDateHint
+    + '<div class="subtext" style="margin-top:6px; margin-bottom:0; font-size:12px;">Scanner sent: <span class="mono">'+escapeHtml(describeScanText(rawSent))+'</span> ('+rawSent.length+' characters)</div>'
     + '</div>';
 }
 
+// Shows hidden characters as ‹U+xxxx› so a scan that "looks right" but fails can be diagnosed.
+function describeScanText(t){
+  t = String(t||'');
+  let out = '';
+  for(const ch of t.slice(0, 48)){
+    const c = ch.codePointAt(0);
+    out += (c>=33 && c<=126) ? ch : '\u2039U+'+c.toString(16).toUpperCase().padStart(4,'0')+'\u203a';
+  }
+  return out + (t.length>48 ? '\u2026' : '');
+}
 function formatDDMM(dateStr){
   const [y,m,d] = dateStr.split('-');
   return d+'/'+m;
@@ -7569,19 +7619,26 @@ function enableKeypadOnDoubleTap(el){
   if(!el || el._kpBound) return;
   el._kpBound = true;
   el.setAttribute('inputmode','none');
-  let lastTap = 0, switching = false;
+  let lastTap = 0;
   el.addEventListener('click', ()=>{
     const now = Date.now();
     if(now - lastTap < 600){
-      lastTap = 0; switching = true;
+      lastTap = 0;
+      el._kpOn = true;          // "typing mode": nothing may hide the keypad until the next scan is submitted
+      el._kpSwitching = true;   // the blur below is deliberate — the refocus routine must leave it alone
       el.setAttribute('inputmode','text');
       el.blur();
-      setTimeout(()=>{ el.focus({preventScroll:true}); switching = false; }, 40);
+      setTimeout(()=>{ el.focus({preventScroll:true}); el._kpSwitching = false; }, 60);
     }else lastTap = now;
   });
-  el.addEventListener('blur', ()=>{ if(!switching) el.setAttribute('inputmode','none'); });
+  el.addEventListener('blur', (e)=>{
+    if(el._kpSwitching) return;
+    if(e.relatedTarget) clearKeypadMode(el); // focus deliberately moved to another control — back to scanner mode
+  });
 }
-function hideScanKeypad(el){ if(el && el.getAttribute('inputmode')!=='none') el.setAttribute('inputmode','none'); }
+// Back to scanner mode: keypad hidden again (inputmode none). Called after each scan is submitted.
+function clearKeypadMode(el){ if(el){ el._kpOn = false; el._kpSwitching = false; if(el.getAttribute('inputmode')!=='none') el.setAttribute('inputmode','none'); } }
+function hideScanKeypad(el){ if(el && !el._kpOn && el.getAttribute('inputmode')!=='none') el.setAttribute('inputmode','none'); }
 
 function focusActiveInput(){
   if(currentScanOrder){
@@ -7593,6 +7650,7 @@ function focusActiveInput(){
 }
 
 function sharedBlurRecapture(e){
+  if(e.target && e.target._kpSwitching) return; // the double-tap is reopening this box for typing
   const goingTo = e.relatedTarget;
   const stayAway = goingTo && (goingTo.id==='scanInput' || goingTo.id==='manualZqrInput' || goingTo.tagName==='BUTTON' || goingTo.tagName==='SELECT' || goingTo.tagName==='TEXTAREA');
   if(stayAway) return;
